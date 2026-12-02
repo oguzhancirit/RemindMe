@@ -4,6 +4,9 @@ import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
 import { initPromptBar } from "./promptbar.js";
 import { mountLineSpiral } from "./line-spiral.js";
+import { mountElectricBorder } from "./electric-border.js";
+
+let spark = null; // Electric Border around the prompt bar
 
 let spiral = null;
 
@@ -136,6 +139,7 @@ function renderComposer() {
 
   const need = missing();
   pb?.setReady(!need);
+  spark?.set({ intensity: !need && $("#text").value.trim() ? 1.1 : 0.6 });
   $("#submitBtn").setAttribute("aria-label", need || "Remind me");
   const dr = draftReminder();
   $("#summary").textContent = need
@@ -164,6 +168,14 @@ function draftReminder() {
 
 function buildComposer() {
   pb = initPromptBar();
+  // Electric Border (React Bits) around the prompt bar; brighter once the reminder is ready.
+  try {
+    const light = !matchMedia("(prefers-color-scheme: dark)").matches;
+    spark = mountElectricBorder($("#pbField"), {
+      color: "#b39dff", glowColor: "#ff5e87", borderRadius: 24, intensity: 0.6, chaos: 0.45, speed: 0.8,
+      thickness: 1.4, theme: light ? "light" : "dark",
+    });
+  } catch (e) { console.warn("electric border unavailable", e); }
   for (const i of [1, 2, 3, 4, 5, 6, 0]) {
     $("#weekdays").append(el("button", { type: "button", "data-v": i, onclick: () => toggle(draft.weekdays, i) }, DOW[i].slice(0, 2)));
   }

@@ -1195,3 +1195,8 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .restore-row input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 12px 14px; border-radius: 12px; background: var(--chip); font: 500 14px var(--mono); color: var(--text); }
 .restore-row .btn { padding: 0 16px; }
 .sheet-inner { max-height: 88dvh; overflow-y: auto; }
+
+/* ---- Electric Border around the prompt bar (React Bits, ported) ---- */
+.electric-border { position: relative; isolation: isolate; }
+.electric-border__canvas { position: absolute; z-index: 1; display: block; pointer-events: none; }
+.prompt-bar__field.electric-border { overflow: visible; }
