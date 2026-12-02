@@ -248,3 +248,27 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Simplified composer ---- */
+.step { margin-top: 20px; }
+.step-label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+#times.chips { display: flex; }
+.add-chip {
+  position: relative; display: inline-flex; align-items: center; padding: 9px 16px; border-radius: 999px;
+  border: 1.5px dashed var(--muted); color: var(--text); font-weight: 600; font-size: 15px; cursor: pointer; overflow: hidden;
+}
+.add-chip input {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+  padding: 0; min-height: 0; border: 0; background: none;
+}
+#weekdays, #monthDays { margin-top: 12px; }
+.summary { margin: 22px 0 0; font-size: 15px; color: var(--muted); text-align: center; min-height: 1.4em; }
+.composer .btn.wide { margin-top: 12px; }
+.btn.primary:disabled { background: var(--chip); color: var(--muted); box-shadow: none; cursor: default; }
+.item { align-items: center; }
+.item .del {
+  border: 0; background: var(--chip); width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+  color: var(--muted); flex: none;
+}
+.item-next { background: none; padding: 0; margin-top: 6px; color: var(--accent-1); font-size: 13px; }
+@media (prefers-color-scheme: dark) { .item-next { color: #a995ff; } }

@@ -40,72 +40,42 @@
     </section>
 
     <!-- Composer -->
-    <form class="card composer" id="form" autocomplete="off">
-      <h1 id="formTitle">What do you want to remember?</h1>
-      <textarea id="text" rows="2" maxlength="500" placeholder="e.g. Take my vitamins" required></textarea>
+    <form class="card composer" id="form" autocomplete="off" novalidate>
+      <h1>What do you want to remember?</h1>
+      <textarea id="text" rows="2" maxlength="500" placeholder="Type here…"></textarea>
 
-      <div class="field">
-        <div class="label-row">
-          <label>At what time?</label>
-          <div class="quick">
-            <button type="button" class="link" data-preset="1">Once a day</button>
-            <button type="button" class="link" data-preset="3">3× a day</button>
-          </div>
-        </div>
-        <div class="chips" id="times"></div>
-        <div class="add-row">
-          <input type="time" id="timeInput" value="09:00" aria-label="Time" />
-          <button type="button" class="btn ghost" id="addTime">+ Add time</button>
+      <div class="step">
+        <span class="step-label">Time</span>
+        <div class="chips" id="times">
+          <label class="add-chip">
+            <span>+ Add time</span>
+            <input type="time" id="timeInput" aria-label="Add a time" />
+          </label>
         </div>
       </div>
 
-      <div class="field">
-        <label>How often?</label>
-        <div class="segmented" id="repeat" role="tablist">
-          <button type="button" data-v="daily" class="on">Every day</button>
-          <button type="button" data-v="weekly">Weekdays</button>
-          <button type="button" data-v="monthly">Days of month</button>
-          <button type="button" data-v="dates">Dates</button>
+      <div class="step">
+        <span class="step-label">Repeat</span>
+        <div class="pills" id="repeat">
+          <button type="button" data-v="daily">Every day</button>
+          <button type="button" data-v="weekly">Some weekdays</button>
+          <button type="button" data-v="monthly">Some days of month</button>
         </div>
-
-        <div class="sub" data-for="weekly" hidden>
-          <div class="days" id="weekdays"></div>
-        </div>
-        <div class="sub" data-for="monthly" hidden>
-          <div class="month-grid" id="monthDays"></div>
-          <p class="hint">Days like 31 fall on the last day of shorter months.</p>
-        </div>
-        <div class="sub" data-for="dates" hidden>
-          <div class="chips" id="dates"></div>
-          <div class="add-row">
-            <input type="date" id="dateInput" aria-label="Date" />
-            <button type="button" class="btn ghost" id="addDate">+ Add date</button>
-          </div>
-        </div>
+        <div class="days" id="weekdays" hidden></div>
+        <div class="month-grid" id="monthDays" hidden></div>
       </div>
 
-      <div class="field" id="durationField">
-        <label>For how long?</label>
+      <div class="step">
+        <span class="step-label">For</span>
         <div class="pills" id="duration">
-          <button type="button" data-v="week">1 week</button>
-          <button type="button" data-v="eom">This month</button>
-          <button type="button" data-v="month" class="on">1 month</button>
-          <button type="button" data-v="eoy">This year</button>
+          <button type="button" data-v="month">1 month</button>
           <button type="button" data-v="year">1 year</button>
           <button type="button" data-v="forever">Forever</button>
-          <button type="button" data-v="custom">Until…</button>
         </div>
-        <div class="dates-row">
-          <label class="mini">Starts <input type="date" id="startDate" /></label>
-          <label class="mini" id="endWrap" hidden>Ends <input type="date" id="endDate" /></label>
-        </div>
-        <p class="hint" id="durationHint"></p>
       </div>
 
-      <div class="actions">
-        <button type="button" class="btn ghost" id="cancelEdit" hidden>Cancel</button>
-        <button type="submit" class="btn primary" id="submitBtn">Remind me</button>
-      </div>
+      <p class="summary" id="summary"></p>
+      <button type="submit" class="btn primary wide" id="submitBtn" disabled>Remind me</button>
     </form>
 
     <section class="list">
@@ -114,7 +84,7 @@
         <span class="count" id="count"></span>
       </div>
       <div id="list"></div>
-      <p class="empty" id="empty">Nothing yet. Add your first reminder above ✨</p>
+      <p class="empty" id="empty">No reminders yet.</p>
     </section>
   </main>
 
@@ -124,9 +94,7 @@
       <div class="grabber"></div>
       <h2>Settings</h2>
       <div class="row"><span>Notifications</span><span class="status" id="notifStatus">—</span></div>
-      <div class="row"><span>Server sync</span><span class="status" id="syncStatus">—</span></div>
-      <div class="row"><span>Time zone</span><span class="status" id="tzStatus">—</span></div>
-      <label class="row toggle"><span>Sound in app</span><input type="checkbox" id="soundToggle" checked /></label>
+      <div class="row"><span>Server</span><span class="status" id="syncStatus">—</span></div>
       <button class="btn primary wide" id="enableNotif">Enable notifications</button>
       <button class="btn ghost wide" id="testNotif">Send test notification</button>
       <button class="btn ghost wide" id="closeSettings">Close</button>

@@ -1,5 +1,5 @@
 // RemindMe service worker: offline shell, push notifications, notification actions.
-const CACHE = "remindme-v1";
+const CACHE = "remindme-v2";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/schedule.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
