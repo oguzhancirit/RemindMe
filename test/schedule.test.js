@@ -64,3 +64,23 @@ test("addMonths clamps", () => {
   assert.equal(addMonths("2026-01-31", 1), "2026-02-28");
   assert.equal(addMonths("2026-12-02", 12), "2027-12-02");
 });
+
+import { mergeDone, isDone, pruneDone, todaySlots, slotKey } from "../public/schedule.js";
+
+test("done map merge: newest state wins", () => {
+  const a = { [slotKey("r", "2026-12-02", "08:00")]: [1, 100] };
+  const b = { [slotKey("r", "2026-12-02", "08:00")]: [0, 200], [slotKey("r", "2026-12-02", "13:00")]: [1, 50] };
+  const m = mergeDone(a, b);
+  assert.equal(isDone(m, "r", "2026-12-02", "08:00"), false);
+  assert.equal(isDone(m, "r", "2026-12-02", "13:00"), true);
+  assert.deepEqual(Object.keys(pruneDone({ ...m, "r|2026-11-01|08:00": [1, 1] }, "2026-12-02")).length, 2);
+});
+
+test("todaySlots marks done / overdue", () => {
+  const r = { ...base, id: "r", repeat: "daily", times: ["13:00", "08:00", "20:00"] };
+  const done = { [slotKey("r", "2026-12-02", "08:00")]: [1, 1] };
+  // 13:45 Istanbul = 10:45Z
+  const s = todaySlots(r, done, new Date("2026-12-02T10:45:00Z"));
+  assert.deepEqual(s.map((x) => [x.time, x.done, x.past, x.overdue]), [
+    ["08:00", true, true, false], ["13:00", false, true, true], ["20:00", false, false, false]]);
+});

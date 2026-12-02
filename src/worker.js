@@ -7,7 +7,7 @@
 //   "devices"     -> JSON array of device ids
 //   "dev:<id>"    -> { subscription, tz, reminders: [...], snoozes: [...], updatedAt }
 
-import { isDue } from "../public/schedule.js";
+import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES } from "../public/schedule.js";
 import { sendPush } from "./webpush.js";
 import ASSETS from "./assets.gen.js";
 
@@ -92,6 +92,10 @@ function reminderPayload(rem, extra = {}) {
   };
 }
 
+function cleanDone(done, tz) {
+  return pruneDone(done, localParts(new Date(), tz || "UTC").date);
+}
+
 async function handleApi(request, env, url) {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
   const route = parts[1];
@@ -115,9 +119,22 @@ async function handleApi(request, env, url) {
         ? body.reminders.slice(0, MAX_REMINDERS).map(sanitizeReminder)
         : prev.reminders || [],
       snoozes: prev.snoozes || [],
+      done: cleanDone(mergeDone(prev.done, body.done), body.tz || prev.tz),
     };
     await putDevice(env, id, dev);
-    return json({ ok: true, hasSubscription: !!dev.subscription });
+    return json({ ok: true, hasSubscription: !!dev.subscription, done: dev.done });
+  }
+
+  // POST /api/done/:id  { reminderId, date, time, done }  (the notification's "Done" button)
+  if (route === "done" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const dev = await getDevice(env, id);
+    if (!dev) return json({ error: "unknown device" }, 404);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) || !/^\d{2}:\d{2}$/.test(body.time)) return json({ error: "bad slot" }, 400);
+    const key = slotKey(String(body.reminderId || "").slice(0, 64), body.date, body.time);
+    dev.done = cleanDone(mergeDone(dev.done, { [key]: [body.done === false ? 0 : 1, Date.now()] }), dev.tz);
+    await putDevice(env, id, dev);
+    return json({ ok: true, done: dev.done });
   }
 
   if (route === "device" && request.method === "DELETE") {
@@ -145,7 +162,9 @@ async function handleApi(request, env, url) {
     const minutes = Math.min(Math.max(Number(body.minutes) || 10, 1), 240);
     const at = Math.floor(Date.now() / 60000) + minutes; // epoch minutes
     dev.snoozes = (dev.snoozes || []).filter((s) => s.at > at - 1440).slice(-50);
-    dev.snoozes.push({ at, reminderId: String(body.reminderId || ""), text: String(body.text || "").slice(0, 500) });
+    const slot = /^\d{4}-\d{2}-\d{2}$/.test(body.slot?.date) && /^\d{2}:\d{2}$/.test(body.slot?.time)
+      ? { date: body.slot.date, time: body.slot.time } : null;
+    dev.snoozes.push({ at, reminderId: String(body.reminderId || ""), text: String(body.text || "").slice(0, 500), slot });
     await putDevice(env, id, dev);
     return json({ ok: true, at: at * 60000 });
   }
@@ -167,12 +186,34 @@ async function runCron(scheduledTime, env) {
     const dev = await getDevice(env, id);
     if (!dev?.subscription) continue;
 
-    const due = (dev.reminders || []).filter((r) => isDue(r, instant)).map((r) => reminderPayload(r, { device: id }));
+    const due = [];
+    const followUpAt = new Date(scheduledTime - FOLLOW_UP_MINUTES * 60000);
+    for (const r of dev.reminders || []) {
+      // On time — unless it was already ticked off early.
+      if (isDue(r, instant)) {
+        const lp = localParts(instant, r.tz);
+        if (!isDone(dev.done, r.id, lp.date, lp.time)) {
+          due.push(reminderPayload(r, { device: id, slot: { date: lp.date, time: lp.time } }));
+        }
+      }
+      // 30 minutes later, still not ticked: warn.
+      if (isDue(r, followUpAt)) {
+        const lp = localParts(followUpAt, r.tz);
+        if (!isDone(dev.done, r.id, lp.date, lp.time)) {
+          due.push(reminderPayload(r, {
+            device: id, slot: { date: lp.date, time: lp.time }, followUp: true,
+            title: `Still not done · ${lp.time}`,
+            tag: `fu-${r.id}-${lp.date}-${lp.time}`,
+          }));
+        }
+      }
+    }
 
     const snoozes = dev.snoozes || [];
     const dueSnoozes = snoozes.filter((s) => s.at <= minute);
     for (const s of dueSnoozes) {
-      due.push({ title: "RemindMe · snoozed", body: s.text, reminderId: s.reminderId, tag: `snz-${s.reminderId}-${s.at}`, device: id });
+      if (s.slot && isDone(dev.done, s.reminderId, s.slot.date, s.slot.time)) continue;
+      due.push({ title: "RemindMe · snoozed", body: s.text, reminderId: s.reminderId, tag: `snz-${s.reminderId}-${s.at}`, device: id, slot: s.slot });
     }
 
     let gone = false;

@@ -362,3 +362,24 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 .stack:not(.open) .item:nth-child(2) { background: color-mix(in srgb, var(--bg-2) 88%, var(--text)); }
 .stack:not(.open) .item:nth-child(3) { background: color-mix(in srgb, var(--bg-2) 80%, var(--text)); }
 .stack .card { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg-2); }
+
+/* ---- Today's tick-off slots ---- */
+.slots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.slot {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px 7px 8px; border-radius: 999px;
+  border: 1.5px solid var(--card-border); background: var(--chip); color: var(--text);
+  font: 600 14px var(--mono); font-variant-numeric: tabular-nums; transition: background .2s, border-color .2s, transform .1s;
+}
+.slot:active { transform: scale(.94); }
+.slot .tick {
+  width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center;
+  transition: background .2s, border-color .2s;
+}
+.slot.done { background: color-mix(in srgb, var(--ok) 18%, transparent); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.slot.done .tick { background: var(--ok); border-color: var(--ok); }
+.slot.done .tick::after { content: ""; width: 8px; height: 4px; border: 2px solid #0e0d14; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.slot.overdue { border-color: var(--caret); color: var(--caret); }
+.slot.overdue .tick { border-color: var(--caret); }
+.slot.upcoming { opacity: .6; }
+.item-next.complete { color: var(--ok); }
+.item.complete .item-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ok) 70%, transparent); text-decoration-thickness: 2px; }

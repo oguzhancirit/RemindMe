@@ -120,3 +120,55 @@ export function addMonths(date, n) {
   const ny = Math.floor(total / 12), nm = (total % 12) + 1;
   return ymd(ny, nm, Math.min(d, daysInMonth(ny, nm)));
 }
+
+// ---------- completion tracking ----------
+// done map: { "<reminderId>|<YYYY-MM-DD>|<HH:MM>": [1 | 0, updatedAtMs] }
+// Each slot keeps its latest state with a timestamp, so ticks made on the phone and
+// "Done" taps on a notification merge correctly (newest wins).
+
+export const FOLLOW_UP_MINUTES = 30;
+
+export const slotKey = (id, date, time) => `${id}|${date}|${time}`;
+
+export function isDone(done, id, date, time) {
+  return !!(done && done[slotKey(id, date, time)]?.[0]);
+}
+
+export function mergeDone(...maps) {
+  const out = {};
+  for (const m of maps) {
+    if (!m || typeof m !== "object") continue;
+    for (const [k, v] of Object.entries(m)) {
+      if (!Array.isArray(v) || v.length !== 2) continue;
+      const cur = out[k];
+      if (!cur || Number(v[1]) > cur[1]) out[k] = [v[0] ? 1 : 0, Number(v[1]) || 0];
+    }
+  }
+  return out;
+}
+
+// Keep only the last few days of history so the record stays small.
+export function pruneDone(done, today, keepDays = 3) {
+  const from = addDays(today, -keepDays);
+  const out = {};
+  for (const [k, v] of Object.entries(done || {})) {
+    const date = k.split("|")[1];
+    if (date && date >= from) out[k] = v;
+  }
+  return out;
+}
+
+// Today's slots for a reminder: [{ time, done, past, overdue }]
+export function todaySlots(rem, done, now = new Date()) {
+  if (!rem || rem.active === false) return [];
+  const lp = localParts(now, rem.tz);
+  if (!occursOnDay(rem, lp.y, lp.m, lp.d)) return [];
+  const nowMin = toMin(lp.time);
+  return [...(rem.times || [])].sort().map((time) => {
+    const d = isDone(done, rem.id, lp.date, time);
+    const past = toMin(time) <= nowMin;
+    return { date: lp.date, time, done: d, past, overdue: !d && nowMin - toMin(time) >= FOLLOW_UP_MINUTES };
+  });
+}
+
+const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };

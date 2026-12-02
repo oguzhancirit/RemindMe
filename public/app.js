@@ -1,4 +1,4 @@
-import { nextOccurrence, isDue, localParts, addDays, addMonths } from "./schedule.js";
+import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack } from "./fx.js";
 
 const HEADLINE = "What do you want to remember today?";
@@ -19,6 +19,7 @@ const deviceId = LS.get("rm.deviceId", null) || (() => {
 })();
 
 let reminders = LS.get("rm.reminders", []);
+let done = LS.get("rm.done", {});
 let server = { ok: false, vapidPublicKey: null };
 let swReg = null;
 
@@ -119,19 +120,26 @@ function buildComposer() {
   }
   function toggle(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); renderComposer(); }
 
-  // Picking a time adds it right away — no separate "Add" step to forget.
+  // The picked time is added once, when the picker closes. iOS fires "change" every time
+  // the wheel settles while it is still open, so adding on "change" added the in-between
+  // times too. While the picker is open we only remember the latest value.
   const ti = $("#timeInput");
-  const takeTime = () => {
+  const commitTime = () => {
     const t = ti.value;
+    ti.value = "";
     if (/^\d{2}:\d{2}/.test(t)) {
       const v = t.slice(0, 5);
       if (!draft.times.includes(v)) draft.times.push(v);
-      ti.value = "";
       renderComposer();
     }
   };
-  ti.addEventListener("change", takeTime);
-  ti.addEventListener("blur", takeTime);
+  ti.addEventListener("blur", commitTime);
+  ti.addEventListener("change", () => {
+    // Pickers that close as they report (Android's dialog, desktop) leave the input unfocused.
+    setTimeout(() => { if (document.activeElement !== ti) commitTime(); }, 0);
+  });
+  // Tapping "Remind me" while the picker is still open: take its value first.
+  $("#submitBtn").addEventListener("pointerdown", () => { if (document.activeElement === ti) ti.blur(); });
 
   $("#text").addEventListener("input", renderComposer);
   $("#repeat").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.repeat = v; renderComposer(); } };
@@ -207,16 +215,47 @@ function render({ enter = null, animated = true } = {}) {
     const n = nextOccurrence(r);
     const delBtn = el("button", { class: "del", "aria-label": "Delete", onclick: (e) => { e.stopPropagation(); remove(r); } });
     delBtn.innerHTML = ICON_DEL;
-    const card = el("article", { class: `card item${n ? "" : " off"}`, role: "listitem" },
+    const slots = todaySlots(r, done);
+    const doneCount = slots.filter((x) => x.done).length;
+    const complete = slots.length > 0 && doneCount === slots.length;
+    let status;
+    if (complete) status = el("div", { class: "item-next complete" }, "Day complete ✓");
+    else if (slots.length) status = el("div", { class: "item-next" }, `${doneCount} of ${slots.length} done today`);
+    else status = el("div", { class: "item-next" }, n ? `Next: ${relDay(n.date)}, ${n.time}` : "Finished");
+    const slotRow = slots.length ? el("div", { class: "slots" }, slots.map((x) =>
+      el("button", {
+        type: "button",
+        class: `slot${x.done ? " done" : ""}${x.overdue ? " overdue" : ""}${!x.past && !x.done ? " upcoming" : ""}`,
+        "aria-pressed": x.done ? "true" : "false",
+        "aria-label": `${x.time} ${x.done ? "done" : "not done"}`,
+        onclick: (e) => { e.stopPropagation(); toggleSlot(r, x.date, x.time); },
+      }, el("span", { class: "tick", "aria-hidden": "true" }), x.time))) : null;
+    const card = el("article", { class: `card item${n || slots.length ? "" : " off"}${complete ? " complete" : ""}`, role: "listitem" },
       el("div", { class: "item-main" },
         el("div", { class: "item-text" }, r.text),
         el("div", { class: "item-meta" }, describe(r)),
-        el("div", { class: "item-next" }, n ? `Next: ${relDay(n.date)}, ${n.time}` : "Finished")),
+        slotRow,
+        status),
       delBtn);
     if (r.id === enter) enterEl = card;
     list.append(card);
   }
   layoutStack(list, stackOpen || reminders.length < 2, { animated, enter: enterEl });
+}
+
+function setDone(reminderId, date, time, value) {
+  done = pruneDone(mergeDone(done, { [slotKey(reminderId, date, time)]: [value ? 1 : 0, Date.now()] }), today());
+  LS.set("rm.done", done);
+}
+
+function toggleSlot(r, date, time) {
+  const value = !isDone(done, r.id, date, time);
+  setDone(r.id, date, time, value);
+  navigator.vibrate?.(value ? 15 : 0);
+  render({ animated: false });
+  const slots = todaySlots(r, done);
+  if (value && slots.length && slots.every((x) => x.done)) toast("Day complete ✓");
+  sync();
 }
 
 function setStackOpen(open) {
@@ -275,9 +314,17 @@ async function doSync() {
     const res = await fetch(`/api/device/${deviceId}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders }),
+      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders, done }),
     });
     LS.set("rm.lastSync", res.ok ? Date.now() : 0);
+    if (res.ok) {
+      // The server may know about ticks made from a notification's "Done" button.
+      const body = await res.json().catch(() => ({}));
+      if (body.done) {
+        const merged = pruneDone(mergeDone(done, body.done), today());
+        if (JSON.stringify(merged) !== JSON.stringify(done)) { done = merged; LS.set("rm.done", done); render({ animated: false }); }
+      }
+    }
   } catch { LS.set("rm.lastSync", 0); }
   updateStatus();
 }
@@ -370,6 +417,8 @@ function beep() {
 function showAlert(data) {
   alertData = data;
   $("#alertText").textContent = data.body || "";
+  document.querySelector(".alert-kicker").textContent = data.followUp ? data.title : "Reminder";
+  $("#alertDone").textContent = "Done ✓";
   $("#alert").hidden = false;
   const buzz = () => { navigator.vibrate?.([400, 150, 400, 150, 800]); beep(); };
   buzz();
@@ -389,10 +438,13 @@ async function snooze(data, minutes = 10) {
   if (server.ok) {
     await fetch(`/api/snooze/${deviceId}`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reminderId: data.reminderId, text: data.body, minutes }),
+      body: JSON.stringify({ reminderId: data.reminderId, text: data.body, minutes, slot: data.slot }),
     }).catch(() => {});
   } else {
-    setTimeout(() => fire({ title: "RemindMe · snoozed", body: data.body, reminderId: data.reminderId }), minutes * 60000);
+    setTimeout(() => {
+      if (data.slot && isDone(done, data.reminderId, data.slot.date, data.slot.time)) return;
+      fire({ title: "RemindMe · snoozed", body: data.body, reminderId: data.reminderId, slot: data.slot });
+    }, minutes * 60000);
   }
   toast(`Snoozed for ${minutes} min`);
 }
@@ -412,10 +464,21 @@ const fired = new Set();
 function localTick() {
   if (server.ok && window.Notification?.permission === "granted") return; // the server handles it
   const now = new Date();
+  const later = new Date(now.getTime() - FOLLOW_UP_MINUTES * 60000);
   for (const r of reminders) {
     if (isDue(r, now)) {
-      const k = firedKey(r, now);
-      if (!fired.has(k)) { fired.add(k); fire({ title: "RemindMe", body: r.text, reminderId: r.id }); }
+      const lp = localParts(now, r.tz), k = firedKey(r, now);
+      if (!fired.has(k) && !isDone(done, r.id, lp.date, lp.time)) {
+        fired.add(k);
+        fire({ title: "RemindMe", body: r.text, reminderId: r.id, slot: { date: lp.date, time: lp.time } });
+      }
+    }
+    if (isDue(r, later)) {
+      const lp = localParts(later, r.tz), k = "fu:" + firedKey(r, later);
+      if (!fired.has(k) && !isDone(done, r.id, lp.date, lp.time)) {
+        fired.add(k);
+        fire({ title: `Still not done · ${lp.time}`, body: r.text, reminderId: r.id, slot: { date: lp.date, time: lp.time }, followUp: true });
+      }
     }
   }
 }
@@ -442,7 +505,15 @@ async function boot() {
   $("#settings").onclick = (e) => { if (e.target === $("#settings")) $("#settings").close(); };
   $("#enableNotif").onclick = enableNotifications;
   $("#testNotif").onclick = testNotification;
-  $("#alertDone").onclick = closeAlert;
+  $("#alertDone").onclick = () => {
+    const d = alertData;
+    closeAlert();
+    if (d?.slot && d.reminderId) {
+      setDone(d.reminderId, d.slot.date, d.slot.time, true);
+      render({ animated: false });
+      sync();
+    }
+  };
   $("#alertSnooze").onclick = () => { const d = alertData; closeAlert(); if (d) snooze(d); };
 
   if ("serviceWorker" in navigator) {
@@ -453,6 +524,10 @@ async function boot() {
     } catch (e) { console.warn("SW registration failed", e); }
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "reminder" && document.visibilityState === "visible") showAlert(e.data.data);
+      if (e.data?.type === "done") {
+        const d = e.data.data;
+        if (d?.slot) { setDone(d.reminderId, d.slot.date, d.slot.time, true); render({ animated: false }); }
+      }
     });
   }
 

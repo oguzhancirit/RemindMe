@@ -1,5 +1,5 @@
 // RemindMe service worker: offline shell, push notifications, notification actions.
-const CACHE = "remindme-v3";
+const CACHE = "remindme-v4";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/fx.js", "/vendor/motion.js", "/schedule.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
@@ -71,13 +71,24 @@ self.addEventListener("notificationclick", (e) => {
   n.close();
   e.waitUntil((async () => {
     try { if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge(); } catch {}
-    if (e.action === "done") return;
+    if (e.action === "done") {
+      if (data.device && data.slot) {
+        await fetch(`/api/done/${data.device}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ reminderId: data.reminderId, date: data.slot.date, time: data.slot.time, done: true }),
+        }).catch(() => {});
+      }
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of wins) w.postMessage({ type: "done", data });
+      return;
+    }
     if (e.action === "snooze") {
       if (data.device) {
         await fetch(`/api/snooze/${data.device}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ reminderId: data.reminderId, text: data.body, minutes: 10 }),
+          body: JSON.stringify({ reminderId: data.reminderId, text: data.body, minutes: 10, slot: data.slot }),
         }).catch(() => {});
       }
       return;
