@@ -1130,4 +1130,8 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .pb-picks { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; overflow: visible; }
 .prompt-bar__pick { justify-content: center; min-width: 0; padding: 0 8px; background: var(--pb-hover); }
 .prompt-bar__pick span { min-width: 0; max-width: none; }
-@media (max-width: 440px) { .prompt-bar__pick svg { display: none; } .prompt-bar__pick { font-size: 14.5px; } }
+/* Picks: icon above the label, so both always fit */
+.prompt-bar__pick { flex-direction: column; justify-content: center; gap: 3px; height: 52px; padding: 0 4px; font-size: 12.5px; line-height: 1.1; }
+.prompt-bar__pick svg { flex: none; width: 18px; height: 18px; }
+.prompt-bar__pick span { max-width: 100%; }
+.prompt-bar__tool { height: 52px; }
