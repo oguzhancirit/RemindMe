@@ -140,7 +140,12 @@
 
     <div class="prompt-bar__field" id="pbField">
       <canvas class="prompt-bar__sparks" id="pbSparks" aria-hidden="true"></canvas>
-      <textarea class="prompt-bar__input" id="text" rows="1" maxlength="500" placeholder="What do you want to remember?" aria-label="What do you want to remember?"></textarea>
+      <div class="pb-top">
+        <textarea class="prompt-bar__input" id="text" rows="1" maxlength="500" placeholder="What do you want to remember?" aria-label="What do you want to remember?"></textarea>
+        <button type="submit" class="prompt-bar__send" id="submitBtn" aria-label="Remind me">
+          <svg class="prompt-bar__glyph" id="pbGlyph" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4.5L18.5 11L14.25 11L14.25 19.5L9.75 19.5L9.75 11L5.5 11Z"/></svg>
+        </button>
+      </div>
       <div class="prompt-bar__bar">
         <button type="button" class="prompt-bar__tool" id="pbPlus" aria-label="Add time, repeat and duration" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <div class="pb-picks">
@@ -148,10 +153,6 @@
           <button type="button" class="prompt-bar__pick" data-open="repeat" id="pickRepeat"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Repeat</span></button>
           <button type="button" class="prompt-bar__pick" data-open="duration" id="pickDuration"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 2.3A4 4 0 0 0 8 17.5V21M16 3v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Duration</span></button>
         </div>
-        <span class="prompt-bar__spacer"></span>
-        <button type="submit" class="prompt-bar__send" id="submitBtn" aria-label="Remind me">
-          <svg class="prompt-bar__glyph" id="pbGlyph" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4.5L18.5 11L14.25 11L14.25 19.5L9.75 19.5L9.75 11L5.5 11Z"/></svg>
-        </button>
       </div>
     </div>
     <p class="summary" id="summary" aria-live="polite"></p>

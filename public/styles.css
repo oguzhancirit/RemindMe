@@ -1068,3 +1068,66 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .cal { position: relative; overflow: hidden; isolation: isolate; }
 .cal-bg { position: absolute; inset: 0; z-index: -1; opacity: .38; pointer-events: none; }
 @media (prefers-color-scheme: light) { .cal-bg { opacity: .3; } }
+
+/* ================= Layout pass: centred reminders, larger prompt bar ================= */
+/* Compact hero so the reminders sit in the middle of the screen */
+.hero { text-align: center; padding: 2px 4px 0; }
+.hero .kicker { margin-bottom: 8px; }
+.hero h1.typer { font-size: 29px; min-height: 2.15em; margin: 0 auto 4px; max-width: 15ch; }
+
+/* Centred reminders summary */
+.list { margin-top: 10px; }
+.list-head { justify-content: center; position: relative; margin: 0 0 14px; }
+.list-head h2 { justify-content: center; }
+.list-head .collapse-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.stack .item { flex-direction: column; align-items: center; text-align: center; padding: 18px 16px 16px; }
+.stack .item-main { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.stack .spring-check { margin: 0; max-width: calc(100% - 48px); }
+.item .item-meta { padding-left: 0; margin-top: 4px; }
+.item .slots { margin-left: 0; justify-content: center; }
+.item .item-next { margin-left: 0; }
+.stack .item .del { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; }
+.empty { padding: 22px 0; }
+
+/* Larger prompt bar: easier to hit on a phone */
+.prompt-bar { width: calc(100% - 20px); max-width: 600px; }
+.prompt-bar__field { padding: 16px 14px 12px; gap: 12px; border-radius: 24px; }
+.prompt-bar__input { font-size: 17px; line-height: 24px; min-height: 24px; }
+.prompt-bar__bar { gap: 6px; }
+.prompt-bar__tool { width: 42px; height: 42px; border-radius: 12px; background: var(--pb-hover); }
+.prompt-bar__tool svg { width: 20px; height: 20px; }
+.prompt-bar__pick { height: 40px; padding: 0 12px; border-radius: 12px; font-size: 14px; gap: 6px; }
+.prompt-bar__pick svg { width: 17px; height: 17px; }
+.prompt-bar__send { width: 44px; height: 44px; border-radius: 14px; }
+.prompt-bar__glyph { width: 20px; height: 20px; }
+.prompt-bar .summary { font-size: 13.5px; margin: 10px 6px 0; }
+
+/* Menu and panels */
+.prompt-bar__menu { padding: 8px; border-radius: 20px; max-height: min(64vh, 520px); }
+.prompt-bar__row { height: 56px; padding: 0 12px; gap: 12px; border-radius: 12px; }
+.prompt-bar__row-icon svg { width: 19px; height: 19px; }
+.prompt-bar__row-name { font-size: 16px; }
+.prompt-bar__row-desc { font-size: 13.5px; }
+.prompt-bar__glow { border-radius: 12px; left: 8px; right: 8px; }
+.pb-panel[data-panel]:not([data-panel="root"]) { padding: 6px 8px 10px; }
+.pb-panel-head { height: 44px; font-size: 16px; gap: 10px; margin-bottom: 10px; }
+.pb-back { width: 38px; height: 38px; border-radius: 12px; }
+.pb-panel .tabs button { padding: 13px 6px; font-size: 15px; }
+.pb-panel .chip { padding: 10px 10px 10px 18px; font-size: 17px; }
+.pb-panel .chip button { width: 28px; height: 28px; }
+.pb-panel .add-chip { padding: 12px 22px; font-size: 16px; }
+.pb-panel .days { gap: 8px; }
+.pb-panel .days button { font-size: 15px; border-radius: 14px; }
+.pb-panel .month-grid { gap: 6px; }
+.pb-panel .month-grid button { font-size: 15px; border-radius: 12px; min-height: 40px; }
+
+/* Room for the taller docked bar */
+.app { padding-bottom: calc(env(safe-area-inset-bottom) + 300px); }
+/* Send sits beside the text; the toolbar row gets the full width for + and the picks */
+.pb-top { display: flex; align-items: flex-end; gap: 10px; }
+.pb-top .prompt-bar__input { flex: 1; min-width: 0; align-self: center; }
+.pb-top .prompt-bar__send { margin: 0; }
+.pb-picks { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; overflow: visible; }
+.prompt-bar__pick { justify-content: center; min-width: 0; padding: 0 8px; background: var(--pb-hover); }
+.prompt-bar__pick span { min-width: 0; max-width: none; }
+@media (max-width: 440px) { .prompt-bar__pick svg { display: none; } .prompt-bar__pick { font-size: 14.5px; } }

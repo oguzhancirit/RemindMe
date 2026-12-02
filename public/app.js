@@ -106,7 +106,7 @@ function renderComposer() {
   // Toolbar picks and menu rows show what is chosen so far.
   const repeatText = draft.repeat === "daily" ? "Every day"
     : draft.repeat === "weekly" ? (draft.weekdays.length ? [1, 2, 3, 4, 5, 6, 0].filter((d) => draft.weekdays.includes(d)).map((d) => DOW[d].slice(0, 2)).join(" ") : "Weekdays")
-    : draft.repeat === "monthly" ? (draft.monthDays.length ? "Days " + [...draft.monthDays].sort((a, b) => a - b).join(", ") : "Month days") : null;
+    : draft.repeat === "monthly" ? (draft.monthDays.length ? "Days " + [...draft.monthDays].sort((a, b) => a - b).join(", ") : "Monthly") : null;
   const durText = { month: "1 month", year: "1 year", forever: "Forever" }[draft.duration] || null;
   const timeText = draft.times.length ? [...draft.times].sort().join(", ") : null;
   const setPick = (id, text, fallback) => {
