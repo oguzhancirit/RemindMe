@@ -382,4 +382,37 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 .slot.overdue .tick { border-color: var(--caret); }
 .slot.upcoming { opacity: .6; }
 .item-next.complete { color: var(--ok); }
-.item.complete .item-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ok) 70%, transparent); text-decoration-thickness: 2px; }
+
+
+/* ---- Neon logo (React Bits "Neon Logo", ported) ---- */
+.neon-logo-container { position: relative; overflow: hidden; }
+.neon-logo-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.neon-brand { position: relative; width: 168px; height: 46px; margin-left: -6px; }
+.neon-brand .brand-text { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 6px; }
+.neon-brand.lit .brand-text { opacity: 0; }
+
+/* ---- Spring check (React Bits, ported) ---- */
+.spring-check {
+  --sc-ink: var(--text); --sc-fill: var(--ok); --sc-check: #0b0b0f;
+  --sc-box: 28px; --sc-radius: 9px; --sc-ring: 2px; --sc-gap: 12px; --sc-rule: 1.5px; --sc-origin: left center;
+  --sc-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  display: inline-flex; align-items: center; gap: var(--sc-gap); min-height: 44px; margin: -6px 0 0; padding: 0; border: 0;
+  background: none; color: var(--sc-ink); font-family: inherit; font-size: 17px; font-weight: 650; line-height: 1.25; letter-spacing: -0.01em; text-align: left;
+  cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; outline: none;
+}
+.spring-check:disabled { cursor: default; }
+.spring-check:disabled .spring-check__press { opacity: .35; }
+.spring-check__press { flex: none; width: var(--sc-box); height: var(--sc-box); border-radius: var(--sc-radius); transition: transform 160ms var(--sc-ease-out); }
+.spring-check[data-pressed] .spring-check__press { transform: scale(0.95); }
+.spring-check:focus-visible .spring-check__press { outline: 2px solid color-mix(in srgb, var(--sc-ink) 45%, transparent); outline-offset: 3px; }
+.spring-check__box { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; overflow: hidden; transform-origin: center; }
+.spring-check__ring { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--sc-ring) var(--sc-ink); opacity: 0.28; transition: opacity 120ms ease; }
+@media (hover: hover) and (pointer: fine) { .spring-check:not(:disabled):hover .spring-check__ring { opacity: 0.5; } }
+.spring-check__fill { position: absolute; inset: 0; border-radius: inherit; background: var(--sc-fill); transform-origin: center; }
+.spring-check__tick { position: relative; width: 68%; height: 68%; overflow: visible; fill: none; stroke: var(--sc-check); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.spring-check__label { position: relative; display: inline-block; }
+.spring-check__word { display: inline-block; }
+.spring-check__rule { position: absolute; left: 0; right: 0; top: 46%; height: var(--sc-rule); border-radius: 2px; background: currentColor; transform-origin: var(--sc-origin); pointer-events: none; }
+.item .item-meta { margin-top: 2px; padding-left: 40px; }
+.item .slots, .item .item-next { margin-left: 40px; }
+@media (prefers-reduced-motion: reduce) { .spring-check__press { transition: none; } }

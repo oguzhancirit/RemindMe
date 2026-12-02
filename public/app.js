@@ -1,5 +1,6 @@
 import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES } from "./schedule.js";
-import { typeText, setTab, flyToStack, bump, layoutStack } from "./fx.js";
+import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
+import { mountNeonLogo } from "./neon-logo.js";
 
 const HEADLINE = "What do you want to remember today?";
 const HEADLINE_AGAIN = "Anything else to remember?";
@@ -230,9 +231,18 @@ function render({ enter = null, animated = true } = {}) {
         "aria-label": `${x.time} ${x.done ? "done" : "not done"}`,
         onclick: (e) => { e.stopPropagation(); toggleSlot(r, x.date, x.time); },
       }, el("span", { class: "tick", "aria-hidden": "true" }), x.time))) : null;
-    const card = el("article", { class: `card item${n || slots.length ? "" : " off"}${complete ? " complete" : ""}`, role: "listitem" },
+    // Whole-day check (React Bits "Spring Check"): ticks every time slot of today at once.
+    const check = springCheck({
+      label: r.text,
+      checked: complete,
+      disabled: !slots.length,
+      onToggle: (on) => toggleDay(r, on, check),
+    });
+    check.classList.add("item-text");
+    check.setAttribute("aria-label", `${r.text}: ${slots.length ? "mark all of today done" : "not scheduled today"}`);
+    const card = el("article", { class: `card item${n || slots.length ? "" : " off"}${complete ? " complete" : ""}`, role: "listitem", "data-id": r.id },
       el("div", { class: "item-main" },
-        el("div", { class: "item-text" }, r.text),
+        check,
         el("div", { class: "item-meta" }, describe(r)),
         slotRow,
         status),
@@ -248,14 +258,52 @@ function setDone(reminderId, date, time, value) {
   LS.set("rm.done", done);
 }
 
+const dayComplete = (r) => { const sl = todaySlots(r, done); return sl.length > 0 && sl.every((x) => x.done); };
+
+// Per-time tick (unchanged behaviour). If it completes or un-completes the day,
+// the card's spring check animates to match.
 function toggleSlot(r, date, time) {
+  const before = dayComplete(r);
   const value = !isDone(done, r.id, date, time);
   setDone(r.id, date, time, value);
   navigator.vibrate?.(value ? 15 : 0);
+  const after = dayComplete(r);
   render({ animated: false });
-  const slots = todaySlots(r, done);
-  if (value && slots.length && slots.every((x) => x.done)) toast("Day complete ✓");
+  if (before !== after) {
+    const check = document.querySelector(`.item[data-id="${CSS.escape(r.id)}"] .spring-check`);
+    if (check) { setSpringCheck(check, before, { instant: true }); setSpringCheck(check, after); }
+    if (after) toast("Day complete ✓");
+  }
   sync();
+}
+
+// Whole-day check: ticks (or clears) all of today's times for this reminder.
+function toggleDay(r, on, check) {
+  for (const x of todaySlots(r, done)) setDone(r.id, x.date, x.time, on);
+  navigator.vibrate?.(on ? [12, 40, 18] : 0);
+  sync();
+  // Update the time pills and status right away, without replacing the animating check.
+  const card = check.closest(".item");
+  const slots = todaySlots(r, done);
+  card?.querySelectorAll(".slot").forEach((b, i) => {
+    const x = slots[i]; if (!x) return;
+    b.classList.toggle("done", x.done);
+    b.classList.toggle("overdue", x.overdue);
+    b.classList.toggle("upcoming", !x.past && !x.done);
+    b.setAttribute("aria-pressed", String(x.done));
+  });
+  const status = card?.querySelector(".item-next");
+  if (status) {
+    const n = slots.filter((x) => x.done).length;
+    status.textContent = on ? "Day complete ✓" : `${n} of ${slots.length} done today`;
+    status.classList.toggle("complete", on);
+  }
+  card?.classList.toggle("complete", on);
+  // Let the spring play on the existing element, then refresh the card.
+  setSpringCheck(check, on).then(() => {
+    render({ animated: false });
+    if (on) toast("Day complete ✓");
+  });
 }
 
 function setStackOpen(open) {
@@ -489,6 +537,13 @@ async function boot() {
   renderComposer();
   render({ animated: false });
   typeText($("#typed"), HEADLINE, { erase: false });
+  try {
+    const ok = mountNeonLogo($("#neonBrand"), {
+      text: "RemindMe", fontFamily: '"Inter Tight"', fontWeight: 600, scale: 0.9,
+      baseColor: "#a855f7", heat: 0.55, softness: 0.12, speed: 1.6,
+    });
+    if (ok) $("#neonBrand").classList.add("lit");
+  } catch (e) { console.warn("neon logo unavailable", e); }
 
   $("#list").addEventListener("click", () => { if (!stackOpen && reminders.length > 1) setStackOpen(true); });
   $("#collapseBtn").onclick = () => setStackOpen(false);

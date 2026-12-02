@@ -142,3 +142,82 @@ export function layoutStack(container, open, { animated = true, enter = null } =
   });
   animate(container, { height: `${total}px` }, animated && !reduced ? SPRING : { duration: 0 });
 }
+
+// ---------------- Spring check ----------------
+// Vanilla port of React Bits "Spring Check" (https://reactbits.dev/micro/spring-check),
+// Copyright (c) 2026 David Haz — MIT + Commons Clause. Tick path: Hugeicons Tick02 (MIT).
+// One spring value t (0 → 1) drives the fill, the box swell on overshoot, the tick
+// drawing, the label fading and the strike-through rule — exactly as the original.
+const SC_VISUAL_DURATION = 0.2;
+const SC_RULE_END = 0.84;
+const SC_SWELL = 0.35;
+const SC_TICK = "M5 14L8.5 17.5L19 6.5";
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const zetaOf = (b) => (b <= 0 ? 1 : -Math.log(b) / Math.sqrt(Math.PI ** 2 + Math.log(b) ** 2));
+
+function scWrite(root, t) {
+  const { doneOpacity, strikeLag } = root._sc;
+  const held = clamp01(t);
+  root._sc.fill.style.transform = `scale(${Math.max(t, 0)})`;
+  root._sc.box.style.transform = `scale(${1 + SC_SWELL * Math.max(0, t - 1)})`;
+  root._sc.tick.style.strokeDashoffset = String(1 - held);
+  root._sc.word.style.opacity = String(1 - (1 - doneOpacity) * held);
+  root._sc.rule.style.transform = `scaleX(${clamp01((held - strikeLag) / (SC_RULE_END - strikeLag))})`;
+  root._sc.t = t;
+}
+
+export function springCheck({ label, checked = false, disabled = false, onToggle, bounce = 0.2, strikeLag = 0.12, doneOpacity = 0.42 }) {
+  const root = document.createElement("button");
+  root.type = "button";
+  root.className = "spring-check";
+  root.setAttribute("role", "checkbox");
+  root.setAttribute("aria-checked", String(!!checked));
+  root.disabled = !!disabled;
+  root.innerHTML = `
+    <span class="spring-check__press">
+      <span class="spring-check__box">
+        <span class="spring-check__ring" aria-hidden="true"></span>
+        <span class="spring-check__fill"></span>
+        <svg class="spring-check__tick" viewBox="0 0 24 24" aria-hidden="true"><path d="${SC_TICK}" pathLength="1" stroke-dasharray="1"></path></svg>
+      </span>
+    </span>
+    <span class="spring-check__label"><span class="spring-check__word"></span><span class="spring-check__rule" aria-hidden="true"></span></span>`;
+  const q = (s) => root.querySelector(s);
+  q(".spring-check__word").textContent = label;
+  root._sc = {
+    box: q(".spring-check__box"), fill: q(".spring-check__fill"), tick: q(".spring-check__tick path"),
+    word: q(".spring-check__word"), rule: q(".spring-check__rule"), doneOpacity, strikeLag, bounce, on: !!checked, anim: null,
+  };
+  scWrite(root, checked ? 1 : 0);
+
+  let viaPointer = false;
+  root.addEventListener("pointerdown", (e) => { if (e.button !== 0 || root.disabled) return; viaPointer = true; if (!reduced) root.dataset.pressed = ""; });
+  const up = () => { delete root.dataset.pressed; };
+  root.addEventListener("pointerup", up);
+  root.addEventListener("pointercancel", () => { viaPointer = false; up(); });
+  root.addEventListener("pointerleave", () => { viaPointer = false; up(); });
+  root.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (root.disabled) return;
+    const next = !root._sc.on;
+    setSpringCheck(root, next, { instant: !viaPointer });
+    viaPointer = false;
+    onToggle?.(next);
+  });
+  return root;
+}
+
+// Animate (or jump) a spring check to on/off. Resolves when the spring settles.
+export function setSpringCheck(root, on, { instant = false } = {}) {
+  const sc = root._sc;
+  sc.on = on;
+  root.setAttribute("aria-checked", String(on));
+  sc.anim?.stop();
+  const target = on ? 1 : 0;
+  if (reduced || instant) { scWrite(root, target); return Promise.resolve(); }
+  sc.anim = animate(sc.t, target, {
+    type: "spring", visualDuration: SC_VISUAL_DURATION, bounce: 1 - zetaOf(sc.bounce),
+    onUpdate: (v) => scWrite(root, v),
+  });
+  return sc.anim.then(() => scWrite(root, target));
+}
