@@ -8,6 +8,72 @@ import { mountElectricBorder } from "./electric-border.js";
 
 let spark = null; // Electric Border around the prompt bar
 
+// ---------- folders (React Bits "Folder") ----------
+// Every reminder lands in exactly one folder: Forever = repeating with no end date;
+// Daily / Weekly / Monthly = repeating until a date; Once; Notes.
+const FOLDERS = [
+  { key: "forever", label: "Forever", color: "#7c5cff" },
+  { key: "daily", label: "Daily", color: "#ff5e87" },
+  { key: "weekly", label: "Weekly", color: "#22b8a0" },
+  { key: "monthly", label: "Monthly", color: "#f0a030" },
+  { key: "once", label: "Once", color: "#3d8bff" },
+  { key: "notes", label: "Notes", color: "#8a86a3" },
+];
+const folderOf = (r) => r.repeat === "none" ? "notes" : r.repeat === "dates" ? "once" : !r.endDate ? "forever" : r.repeat;
+let openFolder = null;
+const folderMounts = new Map();
+let folderLib = null;
+import("./vendor/folder.js").then((m) => { folderLib = m; render({ animated: false }); }).catch((e) => console.warn("folders unavailable", e));
+
+function renderFolders(shown) {
+  const box = $("#folders");
+  if (!folderLib) return;
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const present = FOLDERS.filter((f) => shown.some((r) => folderOf(r) === f.key));
+  if (openFolder && !present.some((f) => f.key === openFolder)) openFolder = null;
+  // remove folders that became empty
+  for (const [key, m] of folderMounts) {
+    if (!present.some((f) => f.key === key)) { m.handle.unmount(); m.cell.remove(); folderMounts.delete(key); }
+  }
+  for (const f of present) {
+    const items = shown.filter((r) => folderOf(r) === f.key);
+    const props = {
+      label: `${f.label} · ${items.length}`,
+      color: f.color,
+      theme: dark ? "dark" : "light",
+      size: 0.62,
+      items: items.slice(0, 6).map((r) => ({ title: r.text, description: r.times?.length ? r.times.join(" · ") : f.label })),
+      open: openFolder === f.key,
+      onOpenChange: (o) => { openFolder = o ? f.key : (openFolder === f.key ? null : openFolder); render({ animated: true }); },
+      onItemClick: (_item, index) => focusCard(items[index]?.id),
+      draggable: false,
+      zoomOnClick: false,
+      tabPosition: "left",
+    };
+    let m = folderMounts.get(f.key);
+    if (!m) {
+      const cell = el("div", { class: "folder-cell", "data-key": f.key });
+      m = { cell, handle: folderLib.mountFolder(cell, props) };
+      folderMounts.set(f.key, m);
+    } else m.handle.update(props);
+    m.cell.toggleAttribute("data-open", openFolder === f.key);
+    box.append(m.cell); // keeps FOLDERS order
+  }
+  box.hidden = present.length < 2 && !openFolder; // one kind only: no need for folders
+  const name = FOLDERS.find((f) => f.key === openFolder)?.label;
+  $("#folderHint").textContent = openFolder ? `Showing ${name} · tap the folder again to show all` : present.length > 1 ? "Tap a folder to see just those reminders" : "";
+}
+
+function focusCard(id) {
+  if (!id) return;
+  setStackOpen(true);
+  setTimeout(() => {
+    const card = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`);
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (card) bump(card);
+  }, 350);
+}
+
 let spiral = null;
 
 let pb = null;
@@ -300,7 +366,9 @@ function render({ enter = null, animated = true } = {}) {
   const list = $("#list");
   list.replaceChildren();
   // Calendar events live on the calendar screen only.
-  const shown = reminders.filter((r) => !isEvent(r));
+  const all = reminders.filter((r) => !isEvent(r));
+  renderFolders(all);
+  const shown = openFolder ? all.filter((r) => folderOf(r) === openFolder) : all;
   $("#empty").hidden = shown.length > 0;
   $("#count").textContent = shown.length ? String(shown.length) : "";
   $("#badge").hidden = !shown.length;

@@ -100,3 +100,10 @@ npm run dev
 Cron'u elle tetiklemek: `curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"`.
 
 Not: Sunucu yoksa uygulama "Offline mode"a geçer ve hatırlatıcılar sadece uygulama açıkken çalışır.
+
+## Üçüncü taraf bileşenler
+
+- React Bits (https://reactbits.dev) — Holo Mosaic, Line Spiral, Electric Border, Spring Check, Prompt Bar, Folder.
+  Telif © David Haz, MIT + Commons Clause. WebGL bileşenleri vanilla JS'e aktarıldı (render kodu aynı);
+  Folder orijinal haliyle `src/reactbits/` altında durur ve React ile `public/vendor/folder.js` olarak paketlenir.
+- Kokonut UI Stay Picker (takvim düzeni), Motion (animasyonlar), Hugeicons Tick02, Inter Tight / JetBrains Mono fontları.

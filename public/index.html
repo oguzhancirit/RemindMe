@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RemindMe" />
   <link rel="preload" href="/fonts/inter-tight-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/vendor/folder.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -59,6 +60,8 @@
         <h2>Reminders <span class="count" id="count"></span></h2>
         <button type="button" class="collapse-btn" id="collapseBtn" hidden>Collapse</button>
       </div>
+      <div class="folders" id="folders" aria-label="Reminder folders"></div>
+      <p class="folder-hint" id="folderHint"></p>
       <div class="stack" id="list" role="list"></div>
       <p class="empty" id="empty">No reminders yet.</p>
     </section>

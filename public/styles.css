@@ -1200,3 +1200,12 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .electric-border { position: relative; isolation: isolate; }
 .electric-border__canvas { position: absolute; z-index: 1; display: block; pointer-events: none; }
 .prompt-bar__field.electric-border { overflow: visible; }
+
+/* ---- Folders (React Bits "Folder", bundled with React) ---- */
+.folders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; justify-items: center; margin: 4px 0 6px; position: relative; }
+.folder-cell { position: relative; z-index: 1; display: grid; place-items: center; min-height: 150px; width: 100%; }
+.folder-cell[data-open] { z-index: 6; }
+.folder-hint { margin: 0 0 12px; text-align: center; font-size: 13px; color: var(--muted); }
+.folder-hint:empty { display: none; }
+.folders { gap: 0 10px; margin: 0 0 4px; }
+.folder-cell { min-height: 128px; }

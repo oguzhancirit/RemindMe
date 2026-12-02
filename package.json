@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Installable reminder web app (PWA) with push notifications, powered by a Cloudflare Worker.",
   "scripts": {
-    "bundle": "node scripts/vendor-motion.mjs && node scripts/bundle-assets.mjs",
+    "bundle": "node scripts/vendor-motion.mjs && node scripts/vendor-folder.mjs && node scripts/bundle-assets.mjs",
     "dev": "npm run bundle && wrangler dev --test-scheduled",
     "deploy": "npm run bundle && wrangler deploy",
     "vapid": "node scripts/gen-vapid.mjs",
@@ -18,6 +18,8 @@
     "esbuild": "^0.28.2",
     "http_ece": "^1.2.0",
     "motion": "^14.14.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "wrangler": "^4.50.0"
   }
 }
