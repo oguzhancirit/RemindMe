@@ -59,9 +59,10 @@ function renderFolders(shown) {
     m.cell.toggleAttribute("data-open", openFolder === f.key);
     box.append(m.cell); // keeps FOLDERS order
   }
-  box.hidden = present.length < 2 && !openFolder; // one kind only: no need for folders
+  box.hidden = !present.length;
+  // Closed folders = a quiet summary: no text and no cards until a folder is opened.
   const name = FOLDERS.find((f) => f.key === openFolder)?.label;
-  $("#folderHint").textContent = openFolder ? `Showing ${name} · tap the folder again to show all` : present.length > 1 ? "Tap a folder to see just those reminders" : "";
+  $("#folderHint").textContent = openFolder ? `${name} · tap the folder again to close` : "";
 }
 
 function focusCard(id) {
@@ -318,6 +319,8 @@ function onSubmit(e) {
   const n = nextOccurrence(rem);
   flight.then(() => {
     render({ enter: rem.id });
+    const cell = document.querySelector(`.folder-cell[data-key="${folderOf(rem)}"]`);
+    if (cell) bump(cell); // show which folder it went into
     toast(n ? `Saved ✓  Next: ${relDay(n.date)} at ${n.time}` : "Saved ✓");
     typeText($("#typed"), HEADLINE_AGAIN);
     if (window.Notification?.permission === "default") maybeAskPermission();
@@ -368,11 +371,13 @@ function render({ enter = null, animated = true } = {}) {
   // Calendar events live on the calendar screen only.
   const all = reminders.filter((r) => !isEvent(r));
   renderFolders(all);
-  const shown = openFolder ? all.filter((r) => folderOf(r) === openFolder) : all;
-  $("#empty").hidden = shown.length > 0;
-  $("#count").textContent = shown.length ? String(shown.length) : "";
-  $("#badge").hidden = !shown.length;
-  $("#badge").textContent = String(shown.length);
+  // Cards only show for the open folder (all folders start closed). If the folder
+  // component could not load, fall back to showing every card.
+  const shown = !folderLib ? all : openFolder ? all.filter((r) => folderOf(r) === openFolder) : [];
+  $("#empty").hidden = all.length > 0;
+  $("#count").textContent = all.length ? String(all.length) : "";
+  $("#badge").hidden = !all.length;
+  $("#badge").textContent = String(all.length);
   $("#collapseBtn").hidden = !stackOpen || shown.length < 2;
   let enterEl = null;
   for (const r of shown) {
@@ -843,7 +848,7 @@ async function boot() {
     if (screen !== "home") await showScreen("home");
     bump($("#stackBtn"));
     $("#listSection").scrollIntoView({ behavior: "smooth", block: "start" });
-    if (homeCount() > 1) setStackOpen(true);
+    if (openFolder && homeCount() > 1) setStackOpen(true);
   };
   addEventListener("resize", () => layoutStack($("#list"), stackOpen || homeCount() < 2, { animated: false }));
   // Reminders saved before this version (or never synced) are pushed to the server on start.
