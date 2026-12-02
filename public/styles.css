@@ -1209,3 +1209,11 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .folder-hint:empty { display: none; }
 .folders { gap: 0 10px; margin: 0 0 4px; }
 .folder-cell { min-height: 128px; }
+
+/* ---- Performance: lighter blur (backdrop-filter is costly on phones) ---- */
+.card { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.top { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.tabbar { backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); }
+.glow { filter: none; }
+/* Elements that are only shown while hidden screens are visible should not paint */
+.screen[hidden] { content-visibility: hidden; }

@@ -206,7 +206,6 @@ function renderComposer() {
 
   const need = missing();
   pb?.setReady(!need);
-  spark?.set({ intensity: !need && $("#text").value.trim() ? 1.1 : 0.6 });
   $("#submitBtn").setAttribute("aria-label", need || "Remind me");
   const dr = draftReminder();
   $("#summary").textContent = need
@@ -242,6 +241,18 @@ function buildComposer() {
       color: "#b39dff", glowColor: "#ff5e87", borderRadius: 24, intensity: 0.6, chaos: 0.45, speed: 0.8,
       thickness: 1.4, theme: light ? "light" : "dark",
     });
+    // The border runs until the prompt bar is first touched, then switches off (fades out and
+    // its render loop stops) until the app is opened again.
+    if (spark) {
+      const off = () => spark.set({ active: false });
+      $("#form").addEventListener("pointerdown", off, { once: false });
+      $("#form").addEventListener("focusin", off);
+      let hiddenAt = 0;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") hiddenAt = Date.now();
+        else if (hiddenAt) spark.set({ active: true }); // back from the background = opened again
+      });
+    }
   } catch (e) { console.warn("electric border unavailable", e); }
   for (const i of [1, 2, 3, 4, 5, 6, 0]) {
     $("#weekdays").append(el("button", { type: "button", "data-v": i, onclick: () => toggle(draft.weekdays, i) }, DOW[i].slice(0, 2)));
@@ -443,9 +454,16 @@ async function showScreen(name) {
         const dark = matchMedia("(prefers-color-scheme: dark)");
         spiral = mountLineSpiral($("#calBg"), {
           colors: ["#7c5cff", "#ff5e87", "#6fd6f7", "#b39dff"], speed: 0.6, lines: 6, glow: 0.7, lightMode: !dark.matches,
+          dpr: 1, // soft, translucent background: 1x is enough and ~9x fewer pixels on a 3x phone
         });
         dark.addEventListener?.("change", (e) => spiral?.set({ lightMode: !e.matches }));
       } catch (e) { console.warn("line spiral unavailable", e); }
+    }
+    // Performance: the spiral turns for a few seconds each time the calendar opens, then freezes.
+    if (spiral) {
+      clearTimeout(showScreen.spiralTimer);
+      spiral.set({ paused: false });
+      showScreen.spiralTimer = setTimeout(() => spiral.set({ paused: true }), 8000);
     }
   }
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -815,8 +833,22 @@ async function boot() {
     const look = (isDark) => isDark
       ? { lightMode: false, color: "#120f17", metalColor: "#e8ebf1" }
       : { lightMode: true, color: "#e7e3f2", metalColor: "#4b4560" };
-    const holo = mountHoloMosaic($("#holoBg"), { tileSize: 0.6, speed: 0.35, intensity: 1.1, ...look(dark.matches) });
+    const holo = mountHoloMosaic($("#holoBg"), { tileSize: 0.6, speed: 0.35, intensity: 1.1, dpr: 1, ...look(dark.matches) });
     if (holo) {
+      // Performance: the header plays for a few seconds when the app opens (or comes back
+      // from the background), then freezes on its last frame and stops rendering. Tapping the
+      // header plays it again. It stays frozen while you type.
+      let freezeTimer = 0;
+      const play = (ms) => {
+        if (document.activeElement === $("#text")) return;
+        clearTimeout(freezeTimer);
+        holo.set({ paused: false });
+        freezeTimer = setTimeout(() => holo.set({ paused: true }), ms);
+      };
+      play(6000);
+      $(".top").addEventListener("pointerdown", () => play(6000)); // runs before the tile flip handler
+      $("#text").addEventListener("focus", () => { clearTimeout(freezeTimer); holo.set({ paused: true }); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") play(6000); });
       $(".top").classList.add("holo");
       dark.addEventListener?.("change", (e) => holo.set(look(e.matches)));
     }
