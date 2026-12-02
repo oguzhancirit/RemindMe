@@ -1217,3 +1217,8 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .glow { filter: none; }
 /* Elements that are only shown while hidden screens are visible should not paint */
 .screen[hidden] { content-visibility: hidden; }
+.nag-pill {
+  margin-top: 10px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--card-border);
+  background: var(--chip); color: var(--muted); font-weight: 600; font-size: 13px;
+}
+.nag-pill.on { color: var(--caret); border-color: color-mix(in srgb, var(--caret) 45%, transparent); background: color-mix(in srgb, var(--caret) 12%, transparent); }

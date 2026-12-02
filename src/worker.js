@@ -25,7 +25,7 @@ function serveAsset(url) {
 
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const time24 = /^([01]\d|2[0-3]):[0-5]\d$/;
-const NAG_WINDOW_MIN = 180; // keep nagging for up to 3 hours after the time
+const NAG_WINDOW_MIN = 360; // keep nagging for up to 6 hours after the time…
 const MAX_REMINDERS = 200;
 
 const json = (data, status = 200) =>
@@ -257,6 +257,11 @@ async function runCron(scheduledTime, env) {
           if (!isDue(r, past)) continue;
           const lp = localParts(past, r.tz);
           if (isDone(dev.done, r.id, lp.date, lp.time)) continue;
+          // …or until the reminder's next time has started (that one takes over the nagging).
+          const nowLp = localParts(instant, r.tz);
+          const superseded = (r.times || []).some((t) =>
+            lp.date === nowLp.date ? t > lp.time && t <= nowLp.time : t <= nowLp.time);
+          if (superseded) continue;
           const late = k * r.nag;
           due.push(reminderPayload(r, {
             device: id, slot: { date: lp.date, time: lp.time }, followUp: true,

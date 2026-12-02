@@ -112,8 +112,15 @@ const today = () => localParts(new Date(), TZ).date;
 
 // Nothing is preselected: the user picks every part explicitly.
 // onceDate: set by the "In 1 hour"-style quick picks (a one-off on that exact day).
-const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: 0 };
-const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: 0 });
+// Nagging is on by default (every 10 min until ticked); it can be turned off per reminder.
+const DEFAULT_NAG = 10;
+const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: DEFAULT_NAG };
+const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: DEFAULT_NAG });
+// Reminders made before "Nag" existed have no nag field: give them the default.
+if (reminders.some((r) => r.nag === undefined && r.times?.length && r.kind !== "event")) {
+  reminders = reminders.map((r) => (r.nag === undefined && r.times?.length && r.kind !== "event" ? { ...r, nag: DEFAULT_NAG } : r));
+  LS.set("rm.reminders", reminders);
+}
 
 // ---------- helpers ----------
 const $ = (s) => document.querySelector(s);
@@ -186,7 +193,6 @@ function renderComposer() {
   setTab($("#duration"), draft.duration, { animated: shown($("#duration")) });
   setTab($("#nag"), String(draft.nag), { animated: shown($("#nag")) });
   $("#descNag").textContent = draft.nag ? `Every ${draft.nag} min until done` : "Off";
-  $("#pbPlus").toggleAttribute("data-nag", !!draft.nag);
 
   // Toolbar picks and menu rows show what is chosen so far.
   const repeatText = draft.repeat === "daily" ? "Every day"
@@ -214,7 +220,7 @@ function renderComposer() {
   $("#summary").textContent = need
     ? ($("#text").value.trim() ? `Next: ${need.toLowerCase()} — tap +` : "")
     : dr.repeat === "none" ? "Saved as a note · add a time with + to get notified"
-    : dr.repeat === "dates" ? describe(dr)
+    : dr.repeat === "dates" ? describe(dr) + (draft.nag ? ` · nags every ${draft.nag} min` : "")
     : describe({ ...dr, endDate: null, nag: 0 }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration || "forever"] + (draft.nag ? ` · nags every ${draft.nag} min` : "");
   $("#summary").classList.toggle("ready", !need);
 }
@@ -370,8 +376,7 @@ function describe(r) {
     case "none": return "Note · no reminder time";
   }
   const until = r.repeat === "dates" ? "" : r.endDate ? ` · until ${fmtDate(r.endDate)}` : " · forever";
-  const nag = r.nag ? ` · nags every ${r.nag} min` : "";
-  return `${when} at ${times}${until}${nag}`;
+  return `${when} at ${times}${until}`;
 }
 const ordinal = (n) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 
@@ -429,6 +434,7 @@ function render({ enter = null, animated = true } = {}) {
       el("div", { class: "item-main" },
         check,
         el("div", { class: "item-meta" }, describe(r)),
+        isNote ? null : nagPill(r),
         slotRow,
         status),
       delBtn);
@@ -501,6 +507,23 @@ function toggleSlot(r, date, time) {
     if (after) toast("Day complete ✓");
   }
   sync();
+}
+
+// Per-card nag control: tap to cycle Off → 5 → 10 → 15 min.
+const NAG_STEPS = [0, 5, 10, 15];
+function nagPill(r) {
+  const n = r.nag || 0;
+  return el("button", {
+    type: "button", class: `nag-pill${n ? " on" : ""}`, "aria-label": `Nag: ${n ? `every ${n} minutes` : "off"}. Tap to change.`,
+    onclick: (e) => {
+      e.stopPropagation();
+      r.nag = NAG_STEPS[(NAG_STEPS.indexOf(n) + 1) % NAG_STEPS.length];
+      LS.set("rm.reminders", reminders);
+      sync();
+      render({ animated: false });
+      toast(r.nag ? `Nags every ${r.nag} min until done` : "Nagging off");
+    },
+  }, n ? `🔔 Nags every ${n} min` : "🔕 Nag off");
 }
 
 function toggleNote(r, on, check) {
