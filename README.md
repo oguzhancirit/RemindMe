@@ -21,6 +21,8 @@ ve zamanı gelenleri Web Push ile gönderir. Uygulama dosyaları da aynı Worker
 
 ```
 public/            PWA (index.html, app.js, styles.css, sw.js, manifest, icons)
+public/fx.js       animasyonlar (Motion: arc, animateLayout, yay/spring)
+public/fonts/      Inter Tight + JetBrains Mono (OFL lisanslı, uygulamayla birlikte servis edilir)
 public/schedule.js zamanlama mantığı (hem tarayıcı hem sunucu kullanır)
 src/worker.js      API + dakikalık cron
 src/webpush.js     bağımlılıksız Web Push (VAPID + aes128gcm şifreleme)
@@ -64,7 +66,7 @@ npm run deploy
 
 Çıktıda `https://remindme.<hesabın>.workers.dev` adresi görünür.
 
-> `public/` klasörü deploy sırasında `scripts/bundle-assets.mjs` ile Worker koduna gömülür
+> Motion kütüphanesi deploy sırasında `public/vendor/motion.js` olarak paketlenir, `public/` klasörü de `scripts/bundle-assets.mjs` ile Worker koduna gömülür
 > (`src/assets.gen.js`, git'e eklenmez).
 
 **Canlı adres:** https://remindme.ozicirit9.workers.dev

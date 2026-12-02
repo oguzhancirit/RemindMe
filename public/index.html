@@ -14,6 +14,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="RemindMe" />
+  <link rel="preload" href="/fonts/inter-tight-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -25,9 +26,15 @@
         <img src="/icons/icon-192.png" alt="" width="34" height="34" />
         <span>RemindMe</span>
       </div>
+      <div class="top-actions">
+      <button class="icon-btn stack-btn" id="stackBtn" aria-label="Your reminders">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm1 9h12a1.5 1.5 0 0 1 0 3H6a1.5 1.5 0 0 1 0-3Zm2 5h8a1.25 1.25 0 0 1 0 2.5H8A1.25 1.25 0 0 1 8 18Z"/></svg>
+        <span class="badge" id="badge" hidden>0</span>
+      </button>
       <button class="icon-btn" id="settingsBtn" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Zm7.43-2.53a7.8 7.8 0 0 0 0-1.94l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.3 7.3 0 0 0-1.68-.98l-.38-2.65A.5.5 0 0 0 14 2h-4a.5.5 0 0 0-.5.42l-.38 2.65c-.6.25-1.17.58-1.68.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65a7.8 7.8 0 0 0 0 1.94l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.13.22.39.3.61.22l2.49-1c.51.4 1.08.73 1.68.98l.38 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.38-2.65c.6-.25 1.17-.58 1.68-.98l2.49 1c.22.08.48 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65Z"/></svg>
       </button>
+      </div>
     </header>
 
     <!-- Notification / install status -->
@@ -41,7 +48,8 @@
 
     <!-- Composer -->
     <form class="card composer" id="form" autocomplete="off" novalidate>
-      <h1>What do you want to remember?</h1>
+      <p class="kicker" id="kicker">Today</p>
+      <h1 class="typer" aria-live="polite"><span id="typed"></span><span class="caret" aria-hidden="true"></span></h1>
       <textarea id="text" rows="2" maxlength="500" placeholder="Type here…"></textarea>
 
       <div class="step">
@@ -56,34 +64,34 @@
 
       <div class="step">
         <span class="step-label">Repeat</span>
-        <div class="pills" id="repeat">
-          <button type="button" data-v="daily">Every day</button>
-          <button type="button" data-v="weekly">Some weekdays</button>
-          <button type="button" data-v="monthly">Some days of month</button>
-        </div>
+        <ul class="tabs" id="repeat">
+          <li><button type="button" data-v="daily">Every day</button></li>
+          <li><button type="button" data-v="weekly">Weekdays</button></li>
+          <li><button type="button" data-v="monthly">Month days</button></li>
+        </ul>
         <div class="days" id="weekdays" hidden></div>
         <div class="month-grid" id="monthDays" hidden></div>
       </div>
 
       <div class="step">
         <span class="step-label">For</span>
-        <div class="pills" id="duration">
-          <button type="button" data-v="month">1 month</button>
-          <button type="button" data-v="year">1 year</button>
-          <button type="button" data-v="forever">Forever</button>
-        </div>
+        <ul class="tabs" id="duration">
+          <li><button type="button" data-v="month">1 month</button></li>
+          <li><button type="button" data-v="year">1 year</button></li>
+          <li><button type="button" data-v="forever">Forever</button></li>
+        </ul>
       </div>
 
       <p class="summary" id="summary"></p>
       <button type="submit" class="btn primary wide" id="submitBtn" disabled>Remind me</button>
     </form>
 
-    <section class="list">
+    <section class="list" id="listSection">
       <div class="list-head">
-        <h2>Your reminders</h2>
-        <span class="count" id="count"></span>
+        <h2>Reminders <span class="count" id="count"></span></h2>
+        <button type="button" class="collapse-btn" id="collapseBtn" hidden>Collapse</button>
       </div>
-      <div id="list"></div>
+      <div class="stack" id="list" role="list"></div>
       <p class="empty" id="empty">No reminders yet.</p>
     </section>
   </main>

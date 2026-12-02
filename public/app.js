@@ -1,4 +1,9 @@
-import { nextOccurrence, isDue, localParts, addDays, addMonths, ymd, daysInMonth, pad } from "./schedule.js";
+import { nextOccurrence, isDue, localParts, addDays, addMonths } from "./schedule.js";
+import { typeText, setTab, flyToStack, bump, layoutStack } from "./fx.js";
+
+const HEADLINE = "What do you want to remember today?";
+const HEADLINE_AGAIN = "Anything else to remember?";
+let stackOpen = false;
 
 // ---------- state ----------
 const LS = {
@@ -77,12 +82,12 @@ function renderComposer() {
   }
   add.querySelector("span").textContent = draft.times.length ? "+ Add" : "+ Add time";
 
-  for (const b of $("#repeat").children) b.classList.toggle("on", b.dataset.v === draft.repeat);
+  setTab($("#repeat"), draft.repeat);
   $("#weekdays").hidden = draft.repeat !== "weekly";
   $("#monthDays").hidden = draft.repeat !== "monthly";
   for (const b of $("#weekdays").children) b.classList.toggle("on", draft.weekdays.includes(+b.dataset.v));
   for (const b of $("#monthDays").children) b.classList.toggle("on", draft.monthDays.includes(+b.dataset.v));
-  for (const b of $("#duration").children) b.classList.toggle("on", b.dataset.v === draft.duration);
+  setTab($("#duration"), draft.duration);
 
   const need = missing();
   $("#submitBtn").disabled = !!need;
@@ -139,15 +144,20 @@ function onSubmit(e) {
   if (missing()) return renderComposer();
   const rem = { ...draftReminder(), id: newId(), active: true, createdAt: Date.now() };
   reminders.unshift(rem);
-  save();
+  LS.set("rm.reminders", reminders);
+  sync();
+  $("#text").blur();
+  const flight = flyToStack($("#submitBtn"), $("#stackBtn"), rem.text);
   $("#text").value = "";
   Object.assign(draft, { times: [], repeat: null, weekdays: [], monthDays: [], duration: null });
   renderComposer();
-  $("#text").blur();
   const n = nextOccurrence(rem);
-  toast(n ? `Saved ✓  Next: ${relDay(n.date)} at ${n.time}` : "Saved ✓");
-  document.querySelector(".list").scrollIntoView({ behavior: "smooth", block: "start" });
-  if (window.Notification?.permission === "default") maybeAskPermission();
+  flight.then(() => {
+    render({ enter: rem.id });
+    toast(n ? `Saved ✓  Next: ${relDay(n.date)} at ${n.time}` : "Saved ✓");
+    typeText($("#typed"), HEADLINE_AGAIN);
+    if (window.Notification?.permission === "default") maybeAskPermission();
+  });
 }
 
 function newId() {
@@ -184,27 +194,43 @@ const ordinal = (n) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd
 
 const ICON_DEL = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg>';
 
-function render() {
+function render({ enter = null, animated = true } = {}) {
   const list = $("#list");
   list.replaceChildren();
   $("#empty").hidden = reminders.length > 0;
   $("#count").textContent = reminders.length ? String(reminders.length) : "";
+  $("#badge").hidden = !reminders.length;
+  $("#badge").textContent = String(reminders.length);
+  $("#collapseBtn").hidden = !stackOpen || reminders.length < 2;
+  let enterEl = null;
   for (const r of reminders) {
     const n = nextOccurrence(r);
-    const delBtn = el("button", { class: "del", "aria-label": "Delete", onclick: () => remove(r) }); delBtn.innerHTML = ICON_DEL;
-    list.append(el("article", { class: `card item${n ? "" : " off"}` },
+    const delBtn = el("button", { class: "del", "aria-label": "Delete", onclick: (e) => { e.stopPropagation(); remove(r); } });
+    delBtn.innerHTML = ICON_DEL;
+    const card = el("article", { class: `card item${n ? "" : " off"}`, role: "listitem" },
       el("div", { class: "item-main" },
         el("div", { class: "item-text" }, r.text),
         el("div", { class: "item-meta" }, describe(r)),
         el("div", { class: "item-next" }, n ? `Next: ${relDay(n.date)}, ${n.time}` : "Finished")),
-      delBtn));
+      delBtn);
+    if (r.id === enter) enterEl = card;
+    list.append(card);
   }
+  layoutStack(list, stackOpen || reminders.length < 2, { animated, enter: enterEl });
+}
+
+function setStackOpen(open) {
+  stackOpen = open;
+  $("#collapseBtn").hidden = !open || reminders.length < 2;
+  layoutStack($("#list"), open || reminders.length < 2);
 }
 
 function remove(r) {
   if (!confirm(`Delete “${r.text}”?`)) return;
   reminders = reminders.filter((x) => x.id !== r.id);
-  save();
+  LS.set("rm.reminders", reminders);
+  render();
+  sync();
 }
 
 // ---------- server sync & push ----------
@@ -398,7 +424,17 @@ function localTick() {
 async function boot() {
   buildComposer();
   renderComposer();
-  render();
+  render({ animated: false });
+  typeText($("#typed"), HEADLINE, { erase: false });
+
+  $("#list").addEventListener("click", () => { if (!stackOpen && reminders.length > 1) setStackOpen(true); });
+  $("#collapseBtn").onclick = () => setStackOpen(false);
+  $("#stackBtn").onclick = () => {
+    bump($("#stackBtn"));
+    $("#listSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (reminders.length > 1) setStackOpen(true);
+  };
+  addEventListener("resize", () => layoutStack($("#list"), stackOpen || reminders.length < 2, { animated: false }));
   // Reminders saved before this version (or never synced) are pushed to the server on start.
 
   $("#settingsBtn").onclick = () => { updateStatus(); $("#settings").showModal(); };
@@ -426,8 +462,8 @@ async function boot() {
 
   navigator.clearAppBadge?.().catch(() => {});
   setInterval(localTick, 15000);
-  setInterval(render, 60000); // keep "Next:" labels fresh
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { render(); navigator.clearAppBadge?.().catch(() => {}); } });
+  setInterval(() => render({ animated: false }), 60000); // keep "Next:" labels fresh
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { render({ animated: false }); navigator.clearAppBadge?.().catch(() => {}); } });
 }
 
 boot();

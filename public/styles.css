@@ -272,3 +272,93 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 }
 .item-next { background: none; padding: 0; margin-top: 6px; color: var(--accent-1); font-size: 13px; }
 @media (prefers-color-scheme: dark) { .item-next { color: #a995ff; } }
+
+/* ================= Motion effects ================= */
+@font-face { font-family: "Inter Tight"; font-weight: 600; font-display: swap; src: url(/fonts/inter-tight-latin-600-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter Tight"; font-weight: 700; font-display: swap; src: url(/fonts/inter-tight-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter Tight"; font-weight: 800; font-display: swap; src: url(/fonts/inter-tight-latin-800-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter Tight"; font-weight: 600; font-display: swap; src: url(/fonts/inter-tight-latin-ext-600-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Inter Tight"; font-weight: 700; font-display: swap; src: url(/fonts/inter-tight-latin-ext-700-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Inter Tight"; font-weight: 800; font-display: swap; src: url(/fonts/inter-tight-latin-ext-800-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url(/fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 600; font-display: swap; src: url(/fonts/jetbrains-mono-latin-600-normal.woff2) format("woff2"); }
+
+:root { --caret: #ff4d4d; --display: "Inter Tight", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; }
+
+/* Sticky top bar so the stack icon is always a visible target */
+.top {
+  position: sticky; top: 0; z-index: 20; margin: 0 -16px 18px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+.app { padding-top: 0; }
+.brand { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; font-size: 20px; }
+.top-actions { display: flex; gap: 8px; }
+.stack-btn { position: relative; color: var(--text); }
+.badge {
+  position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: var(--caret); color: #fff; font: 700 11.5px/20px var(--mono); text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+/* Typewriter heading */
+.kicker {
+  margin: 0 0 10px; font: 600 12px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--muted);
+}
+.composer h1.typer {
+  font-family: var(--display); font-weight: 800; font-size: 34px; line-height: 1.05; letter-spacing: -0.035em; word-spacing: 0.06em;
+  margin: 0 0 18px; min-height: 2.1em;
+  background: none; -webkit-text-fill-color: currentColor; color: var(--text);
+}
+.caret {
+  display: inline-block; width: 3px; height: 0.95em; margin-left: 3px; vertical-align: -0.1em;
+  background: var(--caret); border-radius: 2px; animation: blink 1s steps(1) infinite;
+}
+.typing .caret { animation: none; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Tab select (shared-layout indicator) */
+.tabs {
+  display: flex; gap: 4px; list-style: none; margin: 0; padding: 4px; border-radius: 14px;
+  background: var(--chip); border: 1px solid var(--card-border);
+}
+.tabs li { position: relative; flex: 1; }
+.tabs button {
+  position: relative; z-index: 2; width: 100%; padding: 10px 6px; border: 0; background: none; border-radius: 10px;
+  font-weight: 600; font-size: 14px; color: var(--muted); transition: color .25s; white-space: nowrap;
+}
+.tabs li.selected button { color: #fff; }
+.tabs button:focus-visible { outline: 2px solid var(--accent-1); outline-offset: -2px; }
+.selected-indicator {
+  position: absolute; inset: 0; z-index: 1; border-radius: 10px; background: var(--accent);
+  box-shadow: 0 6px 18px rgba(124, 92, 255, .35);
+}
+
+/* Arc flyer */
+.flyer {
+  position: fixed; z-index: 80; pointer-events: none; padding: 10px 16px; border-radius: 999px; white-space: nowrap;
+  background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 12px 30px rgba(124, 92, 255, .45);
+  will-change: transform;
+}
+
+/* Stack */
+.list { scroll-margin-top: 80px; }
+.list-head h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; display: flex; align-items: baseline; gap: 8px; }
+.list-head .count { font: 600 13px var(--mono); color: var(--muted); }
+.collapse-btn {
+  border: 0; padding: 6px 12px; border-radius: 999px; background: var(--chip); color: var(--text); font-weight: 600; font-size: 13px;
+}
+.stack { position: relative; height: 0; }
+.stack .item {
+  position: absolute; left: 0; right: 0; top: 0; margin: 0; transform-origin: 50% 100%;
+  animation: none; will-change: transform;
+}
+.stack:not(.open) { cursor: pointer; }
+.stack .item-main, .stack .del { transition: opacity .25s; }
+.stack:not(.open) .item:not(:first-child) .item-main,
+.stack:not(.open) .item:not(:first-child) .del { opacity: 0; }
+.stack:not(.open) .del { pointer-events: none; }
+.stack:not(.open) .item { box-shadow: 0 10px 30px rgba(0, 0, 0, .25); overflow: hidden; }
+.stack:not(.open) .item:nth-child(2) { background: color-mix(in srgb, var(--bg-2) 88%, var(--text)); }
+.stack:not(.open) .item:nth-child(3) { background: color-mix(in srgb, var(--bg-2) 80%, var(--text)); }
+.stack .card { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg-2); }
