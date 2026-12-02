@@ -1,6 +1,6 @@
 // RemindMe service worker: offline shell, push notifications, notification actions.
-const CACHE = "remindme-v7";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/fx.js", "/neon-logo.js", "/calendar.js", "/vendor/motion.js", "/schedule.js", "/manifest.webmanifest",
+const CACHE = "remindme-v8";
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/fx.js", "/holo-mosaic.js", "/calendar.js", "/vendor/motion.js", "/schedule.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
 const VIBRATE = [400, 150, 400, 150, 800, 300, 400, 150, 400];

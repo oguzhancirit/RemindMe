@@ -384,12 +384,23 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 .item-next.complete { color: var(--ok); }
 
 
-/* ---- Neon logo (React Bits "Neon Logo", ported) ---- */
-.neon-logo-container { position: relative; overflow: hidden; }
-.neon-logo-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.neon-brand { position: relative; width: 168px; height: 46px; margin-left: -6px; }
-.neon-brand .brand-text { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 6px; }
-.neon-brand.lit .brand-text { opacity: 0; }
+/* ---- Holo Mosaic behind the logo (React Bits, ported) ---- */
+.holo-mosaic-container { position: relative; overflow: hidden; }
+.holo-mosaic-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.top { isolation: isolate; overflow: hidden; }
+.top-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.top.holo .top-bg { pointer-events: auto; }
+.top.holo { background: var(--bg); border-bottom: 1px solid var(--card-border); }
+/* Keep the logo clearly in front of the moving tiles */
+.brand { position: relative; z-index: 1; }
+.brand img { box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+.top.holo .brand-name {
+  padding: 4px 12px; border-radius: 12px; color: #fff;
+  background: rgba(14, 13, 20, .55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+}
+.top-actions { position: relative; z-index: 1; }
+
 
 /* ---- Spring check (React Bits, ported) ---- */
 .spring-check {
@@ -465,3 +476,6 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(4p
 .day-item-text { font-weight: 650; font-size: 16.5px; }
 .day-item .slots { margin-top: 10px; }
 .slot.static { cursor: default; }
+@media (prefers-color-scheme: light) {
+  .top.holo .brand-name { color: var(--text); background: rgba(255, 255, 255, .72); border-color: rgba(20, 16, 50, .08); box-shadow: 0 4px 16px rgba(60, 40, 120, .12); }
+}

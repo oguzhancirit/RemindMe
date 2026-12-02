@@ -1,6 +1,6 @@
 import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
-import { mountNeonLogo } from "./neon-logo.js";
+import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
 import { animate } from "./vendor/motion.js";
 
@@ -562,13 +562,18 @@ async function boot() {
   renderComposer();
   render({ animated: false });
   typeText($("#typed"), HEADLINE, { erase: false });
+  // Holo Mosaic (React Bits) behind the logo in the top bar.
   try {
-    const ok = mountNeonLogo($("#neonBrand"), {
-      text: "RemindMe", fontFamily: '"Inter Tight"', fontWeight: 600, scale: 0.9,
-      baseColor: "#a855f7", heat: 0.55, softness: 0.12, speed: 1.6,
-    });
-    if (ok) $("#neonBrand").classList.add("lit");
-  } catch (e) { console.warn("neon logo unavailable", e); }
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    const look = (isDark) => isDark
+      ? { lightMode: false, color: "#120f17", metalColor: "#e8ebf1" }
+      : { lightMode: true, color: "#e7e3f2", metalColor: "#4b4560" };
+    const holo = mountHoloMosaic($("#holoBg"), { tileSize: 0.6, speed: 0.35, intensity: 1.1, ...look(dark.matches) });
+    if (holo) {
+      $(".top").classList.add("holo");
+      dark.addEventListener?.("change", (e) => holo.set(look(e.matches)));
+    }
+  } catch (e) { console.warn("holo mosaic unavailable", e); }
 
   $("#list").addEventListener("click", () => { if (!stackOpen && reminders.length > 1) setStackOpen(true); });
   $("#collapseBtn").onclick = () => setStackOpen(false);
