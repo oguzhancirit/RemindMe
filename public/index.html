@@ -133,6 +133,9 @@
         <button type="button" class="prompt-bar__row" data-open="duration" role="option">
           <span class="prompt-bar__row-icon"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 2.3A4 4 0 0 0 8 17.5V21M16 3v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="prompt-bar__row-name">Duration</span>
           <span class="prompt-bar__row-desc" id="descDuration">How long it runs</span><span class="prompt-bar__row-go"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        <button type="button" class="prompt-bar__row" data-open="nag" role="option">
+          <span class="prompt-bar__row-icon"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Zm4.3 10a1.8 1.8 0 0 0 3.4 0M3 5l2-2M21 5l-2-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="prompt-bar__row-name">Nag</span>
+          <span class="prompt-bar__row-desc" id="descNag">Off</span><span class="prompt-bar__row-go"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
       </div>
 
       <div class="pb-panel" data-panel="time" hidden>
@@ -160,6 +163,17 @@
         </ul>
         <div class="days" id="weekdays" hidden></div>
         <div class="month-grid" id="monthDays" hidden></div>
+      </div>
+
+      <div class="pb-panel" data-panel="nag" hidden>
+        <div class="pb-panel-head"><button type="button" class="pb-back" aria-label="Back"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span>Nag until done</span></div>
+        <ul class="tabs" id="nag">
+          <li><button type="button" data-v="0">Off</button></li>
+          <li><button type="button" data-v="5">5 min</button></li>
+          <li><button type="button" data-v="10">10 min</button></li>
+          <li><button type="button" data-v="15">15 min</button></li>
+        </ul>
+        <p class="pb-sub">If you don’t tick it, a new notification arrives every few minutes — each one sounds and vibrates — for up to 3 hours.</p>
       </div>
 
       <div class="pb-panel" data-panel="duration" hidden>
@@ -211,6 +225,22 @@
       <h2>Settings</h2>
       <div class="row"><span>Notifications</span><span class="status" id="notifStatus">—</span></div>
       <div class="row"><span>Server</span><span class="status" id="syncStatus">—</span></div>
+      <div class="row">
+        <span>Morning summary</span>
+        <span class="digest-ctl">
+          <label class="digest-pick"><span id="digestLabel">Off</span><input type="time" id="digestTime" aria-label="Morning summary time" /></label>
+          <button type="button" class="digest-off" id="digestOff" hidden>Off</button>
+        </span>
+      </div>
+      <div class="recovery">
+        <div class="recovery-head"><span>Recovery code</span><button type="button" class="link" id="copyCode">Copy</button></div>
+        <code class="recovery-code" id="recoveryCode"></code>
+        <p class="hint">Keep this code somewhere safe. On a new phone — or if the app is removed — enter it below to get all your reminders back.</p>
+        <div class="restore-row">
+          <input type="text" id="restoreInput" placeholder="Enter a recovery code" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button type="button" class="btn ghost" id="restoreBtn">Restore</button>
+        </div>
+      </div>
       <button class="btn primary wide" id="enableNotif">Enable notifications</button>
       <button class="btn ghost wide" id="testNotif">Send test notification</button>
       <button class="btn ghost wide" id="closeSettings">Close</button>

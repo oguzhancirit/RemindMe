@@ -24,7 +24,7 @@ const LS = {
 };
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-const deviceId = LS.get("rm.deviceId", null) || (() => {
+let deviceId = LS.get("rm.deviceId", null) || (() => {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[b % 64]).join("");
   LS.set("rm.deviceId", id);
   return id;
@@ -39,8 +39,8 @@ const today = () => localParts(new Date(), TZ).date;
 
 // Nothing is preselected: the user picks every part explicitly.
 // onceDate: set by the "In 1 hour"-style quick picks (a one-off on that exact day).
-const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null };
-const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null });
+const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: 0 };
+const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: 0 });
 
 // ---------- helpers ----------
 const $ = (s) => document.querySelector(s);
@@ -111,6 +111,9 @@ function renderComposer() {
   for (const b of $("#weekdays").children) b.classList.toggle("on", draft.weekdays.includes(+b.dataset.v));
   for (const b of $("#monthDays").children) b.classList.toggle("on", draft.monthDays.includes(+b.dataset.v));
   setTab($("#duration"), draft.duration, { animated: shown($("#duration")) });
+  setTab($("#nag"), String(draft.nag), { animated: shown($("#nag")) });
+  $("#descNag").textContent = draft.nag ? `Every ${draft.nag} min until done` : "Off";
+  $("#pbPlus").toggleAttribute("data-nag", !!draft.nag);
 
   // Toolbar picks and menu rows show what is chosen so far.
   const repeatText = draft.repeat === "daily" ? "Every day"
@@ -139,7 +142,7 @@ function renderComposer() {
     ? ($("#text").value.trim() ? `Next: ${need.toLowerCase()} — tap +` : "")
     : dr.repeat === "none" ? "Saved as a note · add a time with + to get notified"
     : dr.repeat === "dates" ? describe(dr)
-    : describe({ ...dr, endDate: null }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration || "forever"];
+    : describe({ ...dr, endDate: null, nag: 0 }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration || "forever"] + (draft.nag ? ` · nags every ${draft.nag} min` : "");
   $("#summary").classList.toggle("ready", !need);
 }
 
@@ -148,9 +151,10 @@ function draftReminder() {
   const times = [...draft.times].sort();
   const base = { text: $("#text").value.trim(), times, weekdays: [], monthDays: [], dates: [], startDate: start, endDate: null, tz: TZ };
   if (!times.length) return { ...base, repeat: "none" };                       // note
-  if (!draft.repeat) return { ...base, repeat: "dates", dates: [onceDay(times)] }; // once
+  if (!draft.repeat) return { ...base, nag: draft.nag, repeat: "dates", dates: [onceDay(times)] }; // once
   return {
     ...base,
+    nag: draft.nag,
     repeat: draft.repeat,
     weekdays: [...draft.weekdays].sort(),
     monthDays: [...draft.monthDays].sort((a, b) => a - b),
@@ -191,6 +195,7 @@ function buildComposer() {
   $("#submitBtn").addEventListener("pointerdown", () => { if (document.activeElement === ti) ti.blur(); });
 
   $("#text").addEventListener("input", renderComposer);
+  $("#nag").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v != null) { draft.nag = Number(v); renderComposer(); } };
 
   // "In 30 min / 1 hour / 2 hours": a one-off at that exact moment, no repeat or duration needed.
   $("#quickTimes").onclick = (e) => {
@@ -270,7 +275,8 @@ function describe(r) {
     case "none": return "Note · no reminder time";
   }
   const until = r.repeat === "dates" ? "" : r.endDate ? ` · until ${fmtDate(r.endDate)}` : " · forever";
-  return `${when} at ${times}${until}`;
+  const nag = r.nag ? ` · nags every ${r.nag} min` : "";
+  return `${when} at ${times}${until}${nag}`;
 }
 const ordinal = (n) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 
@@ -483,7 +489,7 @@ async function doSync() {
     const res = await fetch(`/api/device/${deviceId}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders, done }),
+      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders, done, digest: LS.get("rm.digest", null) }),
     });
     LS.set("rm.lastSync", res.ok ? Date.now() : 0);
     if (res.ok) {
@@ -564,6 +570,58 @@ function updateStatus() {
   if (action) { btn.textContent = action[0]; btn.onclick = action[1]; }
 }
 
+// ---------- morning summary & recovery code ----------
+let paintDigest = () => {};
+function initSettingsExtras() {
+  paintDigest = () => {
+    const d = LS.get("rm.digest", null);
+    $("#digestLabel").textContent = d || "Off";
+    $("#digestOff").hidden = !d;
+    document.querySelector(".digest-pick").classList.toggle("on", !!d);
+  };
+  const setDigest = (v) => { LS.set("rm.digest", v); paintDigest(); doSync(); if (v) toast(`Morning summary at ${v}`); };
+  const dt = $("#digestTime");
+  const take = () => { if (/^\d{2}:\d{2}/.test(dt.value)) { setDigest(dt.value.slice(0, 5)); dt.value = ""; } };
+  dt.addEventListener("change", () => setTimeout(() => { if (document.activeElement !== dt) take(); }, 0));
+  dt.addEventListener("blur", take);
+  $("#digestOff").onclick = () => setDigest(null);
+  paintDigest();
+
+  $("#recoveryCode").textContent = deviceId;
+  $("#copyCode").onclick = async () => {
+    try { await navigator.clipboard.writeText(deviceId); toast("Recovery code copied"); }
+    catch { getSelection().selectAllChildren($("#recoveryCode")); toast("Select and copy the code"); }
+  };
+  $("#restoreBtn").onclick = restoreFromCode;
+}
+
+async function restoreFromCode() {
+  const code = $("#restoreInput").value.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) return toast("That code doesn’t look right");
+  if (code === deviceId) return toast("That is this phone’s own code");
+  let data;
+  try {
+    const res = await fetch(`/api/device/${code}`, { cache: "no-store" });
+    if (!res.ok) return toast(res.status === 404 ? "No reminders found for this code" : "Couldn’t reach the server");
+    data = await res.json();
+  } catch { return toast("Couldn’t reach the server"); }
+  const n = (data.reminders || []).length;
+  if (!confirm(`Restore ${n} reminder${n === 1 ? "" : "s"}? This replaces what is on this phone.`)) return;
+  deviceId = code;
+  LS.set("rm.deviceId", code);
+  reminders = data.reminders || [];
+  done = pruneDone(data.done || {}, today());
+  LS.set("rm.reminders", reminders);
+  LS.set("rm.done", done);
+  if (data.digest !== undefined) LS.set("rm.digest", data.digest);
+  $("#restoreInput").value = "";
+  $("#recoveryCode").textContent = deviceId;
+  paintDigest();
+  render({ animated: false });
+  await doSync(); // this phone now receives the notifications for that code
+  toast(`Restored ${n} reminder${n === 1 ? "" : "s"} ✓`);
+}
+
 // ---------- in-app alert ----------
 let alertData = null, vibeTimer = null, audioCtx = null;
 
@@ -593,7 +651,9 @@ function showAlert(data) {
   buzz();
   clearInterval(vibeTimer);
   let n = 0;
-  vibeTimer = setInterval(() => { if (++n > 5) return clearInterval(vibeTimer); buzz(); }, 3000);
+  // Follow-ups and nags keep sounding until "Done" or "Snooze" (up to 10 minutes).
+  const limit = data.followUp ? 200 : 5;
+  vibeTimer = setInterval(() => { if (++n > limit) return clearInterval(vibeTimer); buzz(); }, 3000);
 }
 
 function closeAlert() {
@@ -712,6 +772,7 @@ async function boot() {
   $("#closeSettings").onclick = () => $("#settings").close();
   $("#settings").onclick = (e) => { if (e.target === $("#settings")) $("#settings").close(); };
   $("#enableNotif").onclick = enableNotifications;
+  initSettingsExtras();
   $("#testNotif").onclick = testNotification;
   $("#alertDone").onclick = () => {
     const d = alertData;

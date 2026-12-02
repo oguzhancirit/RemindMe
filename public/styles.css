@@ -1178,3 +1178,20 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .event-item .ev-meta { margin: 6px 0 0 20px; font-size: 13.5px; color: var(--muted); }
 .cal-day.has-event .cal-sub { color: var(--caret); }
 .ev-row > .ev-chip { align-self: flex-start; }
+
+/* ---- Nag & settings extras ---- */
+.prompt-bar__tool[data-nag]::after { content: ""; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--caret); }
+.prompt-bar__tool { position: relative; }
+.pb-panel #nag button { font-size: 14px; }
+.digest-ctl { display: inline-flex; gap: 8px; align-items: center; }
+.digest-pick { position: relative; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: 14px; overflow: hidden; }
+.digest-pick.on { background: var(--accent); color: #fff; }
+.digest-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; min-height: 0; padding: 0; }
+.digest-off { border: 0; height: 36px; padding: 0 12px; border-radius: 999px; background: var(--chip); color: var(--muted); font-weight: 600; }
+.recovery { padding: 14px 0 4px; border-bottom: 1px solid var(--card-border); }
+.recovery-head { display: flex; justify-content: space-between; align-items: center; }
+.recovery-code { display: block; margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--chip); font: 600 15px/1.3 var(--mono); letter-spacing: .04em; word-break: break-all; user-select: all; -webkit-user-select: all; }
+.restore-row { display: flex; gap: 8px; margin-top: 10px; }
+.restore-row input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 12px 14px; border-radius: 12px; background: var(--chip); font: 500 14px var(--mono); color: var(--text); }
+.restore-row .btn { padding: 0 16px; }
+.sheet-inner { max-height: 88dvh; overflow-y: auto; }

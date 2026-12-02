@@ -7,7 +7,7 @@
 //   "devices"     -> JSON array of device ids
 //   "dev:<id>"    -> { subscription, tz, reminders: [...], snoozes: [...], updatedAt }
 
-import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES, dueEventAlert, alertPhrase } from "../public/schedule.js";
+import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES, dueEventAlert, alertPhrase, occursOnDay, eventOnDay, addDays } from "../public/schedule.js";
 import { sendPush } from "./webpush.js";
 import ASSETS from "./assets.gen.js";
 
@@ -24,6 +24,8 @@ function serveAsset(url) {
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const time24 = /^([01]\d|2[0-3]):[0-5]\d$/;
+const NAG_WINDOW_MIN = 180; // keep nagging for up to 3 hours after the time
 const MAX_REMINDERS = 200;
 
 const json = (data, status = 200) =>
@@ -78,6 +80,10 @@ function sanitizeReminder(r) {
     time: time.test(r.time) ? r.time : null,
     alerts: (r.alerts || []).map(Number).filter((n) => [0, 120, 1440, 10080].includes(n)),
     yearly: !!r.yearly,
+    nag: [5, 10, 15].includes(Number(r.nag)) ? Number(r.nag) : 0,
+    checked: !!r.checked,
+    createdAt: Number(r.createdAt) || undefined,
+    duration: typeof r.duration === "string" ? r.duration.slice(0, 12) : undefined,
     weekdays: (r.weekdays || []).map(Number).filter((n) => n >= 0 && n <= 6),
     monthDays: (r.monthDays || []).map(Number).filter((n) => n >= 1 && n <= 31),
     dates: (r.dates || []).filter((d) => date.test(d)).slice(0, 366),
@@ -125,6 +131,7 @@ async function handleApi(request, env, url) {
         : prev.reminders || [],
       snoozes: prev.snoozes || [],
       done: cleanDone(mergeDone(prev.done, body.done), body.tz || prev.tz),
+      digest: body.digest === null ? null : time24.test(body.digest) ? body.digest : prev.digest ?? null,
     };
     await putDevice(env, id, dev);
     return json({ ok: true, hasSubscription: !!dev.subscription, done: dev.done });
@@ -140,6 +147,13 @@ async function handleApi(request, env, url) {
     dev.done = cleanDone(mergeDone(dev.done, { [key]: [body.done === false ? 0 : 1, Date.now()] }), dev.tz);
     await putDevice(env, id, dev);
     return json({ ok: true, done: dev.done });
+  }
+
+  // GET /api/device/:id  -> everything saved for this code (used by "Restore from code")
+  if (route === "device" && request.method === "GET") {
+    const dev = await getDevice(env, id);
+    if (!dev) return json({ error: "No data for this code" }, 404);
+    return json({ reminders: dev.reminders || [], done: dev.done || {}, tz: dev.tz, digest: dev.digest ?? null });
   }
 
   if (route === "device" && request.method === "DELETE") {
@@ -177,6 +191,27 @@ async function handleApi(request, env, url) {
   return json({ error: "not found" }, 404);
 }
 
+// "Vitamins 08:30, 14:00 · Gym 19:00 · 🎂 Ali's birthday tomorrow"
+function digestText(reminders, lp, done) {
+  const [y, m, d] = [lp.y, lp.m, lp.d];
+  const tmr = addDays(lp.date, 1).split("-").map(Number);
+  const parts = [];
+  for (const r of reminders) {
+    if (r.active === false) continue;
+    if (r.kind === "event") {
+      if (eventOnDay(r, y, m, d)) parts.push(`📅 ${r.text} today${r.time ? ` ${r.time}` : ""}`);
+      else if (eventOnDay(r, ...tmr)) parts.push(`📅 ${r.text} tomorrow`);
+      continue;
+    }
+    if (r.repeat === "none") continue;
+    if (occursOnDay(r, y, m, d)) {
+      const left = [...(r.times || [])].sort().filter((t) => !isDone(done, r.id, lp.date, t));
+      if (left.length) parts.push(`${r.text} ${left.join(", ")}`);
+    }
+  }
+  return parts.length ? parts.join(" · ") : "";
+}
+
 async function runCron(scheduledTime, env) {
   const vapid = vapidFromEnv(env);
   if (!vapid.publicKey || !vapid.privateKey) {
@@ -193,6 +228,14 @@ async function runCron(scheduledTime, env) {
 
     const due = [];
     const followUpAt = new Date(scheduledTime - FOLLOW_UP_MINUTES * 60000);
+    // Morning summary at the time the user chose.
+    if (dev.digest) {
+      const lp = localParts(instant, dev.tz);
+      if (lp.time === dev.digest) {
+        const body = digestText(dev.reminders || [], lp, dev.done);
+        if (body) due.push({ title: "☀️ Today", body, tag: `digest-${lp.date}`, device: id });
+      }
+    }
     for (const r of dev.reminders || []) {
       // Calendar events: "1 day before", "2 hours before", ... alerts.
       if (r.kind === "event") {
@@ -206,6 +249,22 @@ async function runCron(scheduledTime, env) {
         if (!isDone(dev.done, r.id, lp.date, lp.time)) {
           due.push(reminderPayload(r, { device: id, slot: { date: lp.date, time: lp.time } }));
         }
+      }
+      // Nag mode: every N minutes until it is ticked (up to 3 hours).
+      if (r.nag) {
+        for (let k = 1; k * r.nag <= NAG_WINDOW_MIN; k++) {
+          const past = new Date(scheduledTime - k * r.nag * 60000);
+          if (!isDue(r, past)) continue;
+          const lp = localParts(past, r.tz);
+          if (isDone(dev.done, r.id, lp.date, lp.time)) continue;
+          const late = k * r.nag;
+          due.push(reminderPayload(r, {
+            device: id, slot: { date: lp.date, time: lp.time }, followUp: true,
+            title: `⚠️ Not done yet · ${lp.time} (${late >= 60 ? `${Math.floor(late / 60)}h${late % 60 ? ` ${late % 60}m` : ""}` : `${late} min`} late)`,
+            tag: `nag-${r.id}-${lp.date}-${lp.time}-${k}`,
+          }));
+        }
+        continue; // nag replaces the single 30-minute warning
       }
       // 30 minutes later, still not ticked: warn.
       if (isDue(r, followUpAt)) {
