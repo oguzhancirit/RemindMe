@@ -1,6 +1,11 @@
 import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
 import { mountNeonLogo } from "./neon-logo.js";
+import { initCalendar } from "./calendar.js";
+import { animate } from "./vendor/motion.js";
+
+let calendar = null;
+let screen = "home";
 
 const HEADLINE = "What do you want to remember today?";
 const HEADLINE_AGAIN = "Anything else to remember?";
@@ -251,6 +256,26 @@ function render({ enter = null, animated = true } = {}) {
     list.append(card);
   }
   layoutStack(list, stackOpen || reminders.length < 2, { animated, enter: enterEl });
+  if (screen === "cal") calendar?.refresh();
+}
+
+// Two screens (Reminders / Calendar) switched by the bottom tab bar.
+async function showScreen(name) {
+  if (name === screen) return;
+  const dir = name === "cal" ? 1 : -1;
+  const from = $(screen === "home" ? "#screenHome" : "#screenCal");
+  const to = $(name === "home" ? "#screenHome" : "#screenCal");
+  screen = name;
+  setTab($("#screenTabs"), name);
+  if (name === "cal") calendar.goToday();
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still) await animate(from, { opacity: 0, x: -24 * dir }, { duration: 0.18, ease: [0.4, 0, 1, 1] });
+  from.hidden = true;
+  to.hidden = false;
+  scrollTo({ top: 0 });
+  if (name === "home") layoutStack($("#list"), stackOpen || reminders.length < 2, { animated: false });
+  if (!still) animate(to, { opacity: [0, 1], x: [24 * dir, 0] }, { duration: 0.26, ease: [0.23, 1, 0.32, 1] });
+  else to.style.opacity = "1";
 }
 
 function setDone(reminderId, date, time, value) {
@@ -547,7 +572,16 @@ async function boot() {
 
   $("#list").addEventListener("click", () => { if (!stackOpen && reminders.length > 1) setStackOpen(true); });
   $("#collapseBtn").onclick = () => setStackOpen(false);
-  $("#stackBtn").onclick = () => {
+  calendar = initCalendar({
+    getReminders: () => reminders,
+    getDone: () => done,
+    tz: TZ,
+    onToggleSlot: (r, date, time) => toggleSlot(r, date, time),
+  });
+  setTab($("#screenTabs"), "home", { animated: false });
+  $("#screenTabs").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) showScreen(v); };
+  $("#stackBtn").onclick = async () => {
+    if (screen !== "home") await showScreen("home");
     bump($("#stackBtn"));
     $("#listSection").scrollIntoView({ behavior: "smooth", block: "start" });
     if (reminders.length > 1) setStackOpen(true);
