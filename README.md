@@ -64,6 +64,11 @@ npm run deploy
 
 Çıktıda `https://remindme.<hesabın>.workers.dev` adresi görünür.
 
+> `public/` klasörü deploy sırasında `scripts/bundle-assets.mjs` ile Worker koduna gömülür
+> (`src/assets.gen.js`, git'e eklenmez).
+
+**Canlı adres:** https://remindme.ozicirit9.workers.dev
+
 ## Telefona ekleme
 
 **iPhone (iOS 16.4+)**: Safari'de adresi aç → Paylaş → **Ana Ekrana Ekle** → uygulamayı **ana ekrandaki

@@ -5,8 +5,9 @@
   "type": "module",
   "description": "Installable reminder web app (PWA) with push notifications, powered by a Cloudflare Worker.",
   "scripts": {
-    "dev": "wrangler dev --test-scheduled",
-    "deploy": "wrangler deploy",
+    "bundle": "node scripts/bundle-assets.mjs",
+    "dev": "npm run bundle && wrangler dev --test-scheduled",
+    "deploy": "npm run bundle && wrangler deploy",
     "vapid": "node scripts/gen-vapid.mjs",
     "icons": "python3 scripts/gen-icons.py",
     "test": "node --test test/*.test.js"

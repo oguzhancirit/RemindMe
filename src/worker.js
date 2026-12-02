@@ -1,5 +1,5 @@
 // RemindMe — Cloudflare Worker
-//  • serves the PWA from /public (static assets)
+//  • serves the PWA from /public (embedded at build time by scripts/bundle-assets.mjs)
 //  • /api/*  : device registration + reminder sync, test push, snooze
 //  • cron    : every minute, sends Web Push for reminders that are due
 //
@@ -9,6 +9,19 @@
 
 import { isDue } from "../public/schedule.js";
 import { sendPush } from "./webpush.js";
+import ASSETS from "./assets.gen.js";
+
+const decoded = new Map();
+function serveAsset(url) {
+  let path = url.pathname === "/" ? "/index.html" : url.pathname;
+  let file = ASSETS[path];
+  if (!file && !path.includes(".")) { path = "/index.html"; file = ASSETS[path]; }
+  if (!file) return new Response("Not found", { status: 404 });
+  if (!decoded.has(path)) decoded.set(path, Uint8Array.from(atob(file.b64), (c) => c.charCodeAt(0)));
+  const headers = { "content-type": file.type, "cache-control": "no-cache" };
+  if (path === "/sw.js") headers["service-worker-allowed"] = "/";
+  return new Response(decoded.get(path), { headers });
+}
 
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_REMINDERS = 200;
@@ -193,7 +206,7 @@ export default {
         return json({ error: String(e) }, 500);
       }
     }
-    return env.ASSETS.fetch(request);
+    return serveAsset(url);
   },
 
   async scheduled(controller, env, ctx) {
