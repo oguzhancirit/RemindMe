@@ -48,6 +48,9 @@ function renderFolders(shown) {
       onItemClick: (_item, index) => focusCard(items[index]?.id),
       draggable: false,
       zoomOnClick: false,
+      // The cards for the open folder live outside it; a tap on them (ticking a time,
+      // the day check) must not close the folder. It closes only from the folder itself.
+      closeOnOutsideClick: false,
       tabPosition: "left",
     };
     let m = folderMounts.get(f.key);
