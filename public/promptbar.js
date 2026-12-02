@@ -85,7 +85,9 @@ export function initPromptBar({ onPanel } = {}) {
   vv?.addEventListener("resize", place);
   vv?.addEventListener("scroll", place);
   input.addEventListener("focus", () => { document.body.classList.add("composing"); close(); });
-  input.addEventListener("blur", () => setTimeout(() => { if (!form.contains(document.activeElement)) document.body.classList.remove("composing"); }, 150));
+  // "Composing" (tab bar hidden, bar on the keyboard) lasts only while the text field has focus.
+  const endCompose = () => document.body.classList.remove("composing");
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) endCompose(); }, 0));
 
   // ---- send button: squash + tilt "goo" when it fires (from the original SendGlyph)
   const glyph = $("#pbGlyph");
@@ -168,6 +170,7 @@ export function initPromptBar({ onPanel } = {}) {
 
   return {
     open, close, goo, grow,
+    endCompose() { input.blur(); endCompose(); },
     get panel() { return panel; },
     setReady(ready) {
       field.toggleAttribute("data-max", ready);

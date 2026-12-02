@@ -7,7 +7,7 @@
 //   "devices"     -> JSON array of device ids
 //   "dev:<id>"    -> { subscription, tz, reminders: [...], snoozes: [...], updatedAt }
 
-import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES } from "../public/schedule.js";
+import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES, dueEventAlert, alertPhrase } from "../public/schedule.js";
 import { sendPush } from "./webpush.js";
 import ASSETS from "./assets.gen.js";
 
@@ -72,7 +72,12 @@ function sanitizeReminder(r) {
     text: String(r.text || "").slice(0, 500),
     active: r.active !== false,
     times: (r.times || []).filter((t) => time.test(t)).slice(0, 24),
-    repeat: ["daily", "weekly", "monthly", "dates"].includes(r.repeat) ? r.repeat : "daily",
+    repeat: ["daily", "weekly", "monthly", "dates", "none"].includes(r.repeat) ? r.repeat : "daily",
+    kind: r.kind === "event" ? "event" : undefined,
+    date: date.test(r.date) ? r.date : undefined,
+    time: time.test(r.time) ? r.time : null,
+    alerts: (r.alerts || []).map(Number).filter((n) => [0, 120, 1440, 10080].includes(n)),
+    yearly: !!r.yearly,
     weekdays: (r.weekdays || []).map(Number).filter((n) => n >= 0 && n <= 6),
     monthDays: (r.monthDays || []).map(Number).filter((n) => n >= 1 && n <= 31),
     dates: (r.dates || []).filter((d) => date.test(d)).slice(0, 366),
@@ -189,6 +194,12 @@ async function runCron(scheduledTime, env) {
     const due = [];
     const followUpAt = new Date(scheduledTime - FOLLOW_UP_MINUTES * 60000);
     for (const r of dev.reminders || []) {
+      // Calendar events: "1 day before", "2 hours before", ... alerts.
+      if (r.kind === "event") {
+        const hit = dueEventAlert(r, instant);
+        if (hit) due.push(reminderPayload(r, { device: id, body: `${r.text} · ${alertPhrase(hit.minutesBefore)}`, title: "RemindMe · calendar", tag: `ev-${r.id}-${hit.date}-${hit.minutesBefore}` }));
+        continue;
+      }
       // On time — unless it was already ticked off early.
       if (isDue(r, instant)) {
         const lp = localParts(instant, r.tz);

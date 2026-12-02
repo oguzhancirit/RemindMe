@@ -44,6 +44,7 @@ export function localParts(date, tz) {
 
 // Does the reminder occur on this calendar day (ignoring time of day)?
 export function occursOnDay(rem, y, m, d) {
+  if (rem?.kind === "event") return eventOnDay(rem, y, m, d);
   const date = ymd(y, m, d);
   if (rem.startDate && date < rem.startDate) return false;
   if (rem.endDate && date > rem.endDate) return false;
@@ -67,7 +68,7 @@ export function occursOnDay(rem, y, m, d) {
 
 // Should this reminder fire at the given instant (minute precision)?
 export function isDue(rem, instant) {
-  if (!rem || rem.active === false) return false;
+  if (!rem || rem.active === false || rem.kind === "event") return false;
   const lp = localParts(instant, rem.tz);
   if (!(rem.times || []).includes(lp.time)) return false;
   return occursOnDay(rem, lp.y, lp.m, lp.d);
@@ -75,7 +76,7 @@ export function isDue(rem, instant) {
 
 // Next occurrence as { date: "YYYY-MM-DD", time: "HH:MM" } in the reminder's zone, or null.
 export function nextOccurrence(rem, from = new Date(), horizonDays = 800) {
-  if (!rem || rem.active === false) return null;
+  if (!rem || rem.active === false || rem.kind === "event") return null;
   const now = localParts(from, rem.tz);
   const times = [...(rem.times || [])].sort();
   if (!times.length) return null;
@@ -160,7 +161,7 @@ export function pruneDone(done, today, keepDays = 3) {
 
 // Today's slots for a reminder: [{ time, done, past, overdue }]
 export function todaySlots(rem, done, now = new Date()) {
-  if (!rem || rem.active === false) return [];
+  if (!rem || rem.active === false || rem.kind === "event") return [];
   const lp = localParts(now, rem.tz);
   if (!occursOnDay(rem, lp.y, lp.m, lp.d)) return [];
   const nowMin = toMin(lp.time);
@@ -172,3 +173,53 @@ export function todaySlots(rem, done, now = new Date()) {
 }
 
 const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+
+// ---------- calendar events & notes ----------
+// Event (created from the calendar only):
+//   { kind: "event", id, text, date: "YYYY-MM-DD", time: "HH:MM" | null, alerts: [minutesBefore], yearly, tz }
+//   All-day events use 09:00 as their reference time for alerts.
+// Note: { repeat: "none", times: [] } — shown in the summary, never notifies.
+
+export const ALL_DAY_TIME = "09:00";
+export const ALERT_LABELS = { 0: "On the day", 120: "2 hours before", 1440: "1 day before", 10080: "1 week before" };
+
+export const isEvent = (r) => r?.kind === "event";
+
+// Does the event fall on this calendar day?
+export function eventOnDay(ev, y, m, d) {
+  const [ey, em, ed] = ev.date.split("-").map(Number);
+  if (!ev.yearly) return ey === y && em === m && ed === d;
+  if (y < ey) return false;
+  const day = Math.min(ed, daysInMonth(y, em)); // 29 Feb -> 28 Feb in other years
+  return em === m && day === d;
+}
+
+// Shift a wall-clock date/time by a number of minutes (pure calendar arithmetic).
+function shiftLocal(date, time, minutes) {
+  const [y, m, d] = date.split("-").map(Number);
+  const [hh, mm] = time.split(":").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d, hh, mm) + minutes * 60000);
+  return { date: ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()), time: `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}` };
+}
+
+// If one of the event's alerts is due at this instant, return { minutesBefore, date }, else null.
+export function dueEventAlert(ev, instant) {
+  if (!isEvent(ev) || ev.active === false || !(ev.alerts || []).length) return null;
+  const lp = localParts(instant, ev.tz);
+  const base = ev.time || ALL_DAY_TIME;
+  const years = ev.yearly ? [lp.y, lp.y + 1] : [Number(ev.date.slice(0, 4))];
+  for (const y of years) {
+    const [, em, ed] = ev.date.split("-").map(Number);
+    if (ev.yearly && y < Number(ev.date.slice(0, 4))) continue;
+    const day = ymd(y, em, Math.min(ed, daysInMonth(y, em)));
+    for (const mins of ev.alerts) {
+      const at = shiftLocal(day, base, -mins);
+      if (at.date === lp.date && at.time === lp.time) return { minutesBefore: mins, date: day };
+    }
+  }
+  return null;
+}
+
+export function alertPhrase(mins) {
+  return { 0: "today", 120: "in 2 hours", 1440: "tomorrow", 10080: "in 1 week" }[mins] ?? "soon";
+}

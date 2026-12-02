@@ -1135,3 +1135,46 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
 .prompt-bar__pick svg { flex: none; width: 18px; height: 18px; }
 .prompt-bar__pick span { max-width: 100%; }
 .prompt-bar__tool { height: 52px; }
+
+/* ---- Quick one-off times in the Time panel ---- */
+.quick-times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.quick-times button {
+  height: 48px; border: 0; border-radius: 14px; background: var(--pb-hover); color: var(--pb-ink);
+  font-weight: 650; font-size: 14.5px;
+}
+.quick-times button:active { transform: scale(.96); }
+.pb-sub { margin: 14px 2px 8px; font-size: 12.5px; color: var(--pb-muted); }
+
+/* ---- Notes in the summary ---- */
+.item.note .item-next { color: var(--muted); }
+
+/* ---- Calendar events ---- */
+.add-event {
+  width: 100%; height: 50px; margin-bottom: 12px; border-radius: 16px; border: 1.5px dashed var(--muted);
+  background: none; color: var(--text); font-weight: 650; font-size: 15px;
+}
+.event-form { padding: 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 14px; }
+.event-form input[type="text"] {
+  width: 100%; border: 0; outline: 0; padding: 14px 16px; border-radius: 14px; background: var(--chip); font-size: 17px; color: var(--text);
+}
+.event-form input[type="text"]:focus { box-shadow: 0 0 0 2px var(--accent-1); }
+.ev-row { display: flex; flex-direction: column; gap: 8px; }
+.ev-label { font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ev-time, .ev-alerts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ev-chip {
+  position: relative; display: inline-flex; align-items: center; height: 42px; padding: 0 14px; border-radius: 999px;
+  border: 1.5px solid var(--card-border); background: var(--chip); color: var(--text); font-weight: 600; font-size: 14.5px; overflow: hidden;
+}
+.ev-chip.on { background: var(--accent); color: #fff; border-color: transparent; }
+.ev-time-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; min-height: 0; padding: 0; }
+.ev-hint { margin: 0; font-size: 12.5px; color: var(--muted); }
+.ev-actions { display: flex; gap: 10px; }
+.ev-actions .btn { flex: 1; }
+.ev-actions .btn.primary:disabled { background: var(--chip); color: var(--muted); box-shadow: none; }
+.event-item .ev-head { display: flex; align-items: center; gap: 10px; }
+.event-item .ev-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--caret); flex: none; }
+.event-item .day-item-text { flex: 1; }
+.event-item .del { border: 0; background: var(--chip); width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+.event-item .ev-meta { margin: 6px 0 0 20px; font-size: 13.5px; color: var(--muted); }
+.cal-day.has-event .cal-sub { color: var(--caret); }
+.ev-row > .ev-chip { align-self: flex-start; }

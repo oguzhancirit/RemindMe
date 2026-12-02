@@ -85,6 +85,34 @@
 
       <section class="day-list">
         <div class="list-head"><h2 id="dayTitle"></h2><span class="count" id="dayCount"></span></div>
+        <button type="button" class="add-event" id="addEventBtn">+ Add to this day</button>
+        <form class="card event-form" id="eventForm" hidden novalidate autocomplete="off">
+          <input type="text" id="evText" maxlength="200" placeholder="e.g. Ali's birthday" aria-label="What is on this day?" />
+          <div class="ev-row">
+            <span class="ev-label">Time</span>
+            <div class="ev-time">
+              <button type="button" class="ev-chip on" id="evAllDay" aria-pressed="true">All day</button>
+              <label class="ev-chip ev-time-pick"><span id="evTimeLabel">Set time</span><input type="time" id="evTime" aria-label="Event time" /></label>
+            </div>
+          </div>
+          <div class="ev-row">
+            <span class="ev-label">Remind me</span>
+            <div class="ev-alerts" id="evAlerts">
+              <button type="button" class="ev-chip" data-m="0" aria-pressed="false">On the day</button>
+              <button type="button" class="ev-chip" data-m="120" aria-pressed="false">2 hours before</button>
+              <button type="button" class="ev-chip" data-m="1440" aria-pressed="false">1 day before</button>
+              <button type="button" class="ev-chip" data-m="10080" aria-pressed="false">1 week before</button>
+            </div>
+          </div>
+          <div class="ev-row">
+            <button type="button" class="ev-chip" id="evYearly" aria-pressed="false">↻ Every year</button>
+          </div>
+          <p class="ev-hint" id="evHint"></p>
+          <div class="ev-actions">
+            <button type="button" class="btn ghost" id="evCancel">Cancel</button>
+            <button type="submit" class="btn primary" id="evSave">Save</button>
+          </div>
+        </form>
         <div id="dayItems"></div>
       </section>
     </div>
@@ -109,6 +137,12 @@
 
       <div class="pb-panel" data-panel="time" hidden>
         <div class="pb-panel-head"><button type="button" class="pb-back" aria-label="Back"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span>Time</span></div>
+        <div class="quick-times" id="quickTimes" role="group" aria-label="Remind me later today">
+          <button type="button" data-in="30">In 30 min</button>
+          <button type="button" data-in="60">In 1 hour</button>
+          <button type="button" data-in="120">In 2 hours</button>
+        </div>
+        <p class="pb-sub">Or pick exact times</p>
         <div class="chips" id="times">
           <label class="add-chip">
             <span>+ Add time</span>

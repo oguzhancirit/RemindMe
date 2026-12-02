@@ -84,3 +84,35 @@ test("todaySlots marks done / overdue", () => {
   assert.deepEqual(s.map((x) => [x.time, x.done, x.past, x.overdue]), [
     ["08:00", true, true, false], ["13:00", false, true, true], ["20:00", false, false, false]]);
 });
+
+import { dueEventAlert, eventOnDay } from "../public/schedule.js";
+
+test("note (no times) never fires", () => {
+  const r = { ...base, repeat: "none", times: [] };
+  assert.equal(isDue(r, new Date("2026-12-02T05:00:00Z")), false);
+  assert.equal(nextOccurrence(r), null);
+});
+
+test("once: specific date only", () => {
+  const r = { ...base, repeat: "dates", dates: ["2026-12-02"], times: ["15:42"] };
+  assert.equal(isDue(r, new Date("2026-12-02T12:42:00Z")), true);
+  assert.equal(isDue(r, new Date("2026-12-03T12:42:00Z")), false);
+});
+
+test("calendar event alerts: 1 day before and 2 hours before", () => {
+  const ev = { kind: "event", id: "b", text: "Ali's birthday", date: "2026-12-15", time: null, alerts: [1440, 120], yearly: false, tz: IST };
+  // all-day -> reference 09:00 Istanbul (06:00Z)
+  assert.deepEqual(dueEventAlert(ev, new Date("2026-12-14T06:00:00Z")), { minutesBefore: 1440, date: "2026-12-15" });
+  assert.deepEqual(dueEventAlert(ev, new Date("2026-12-15T04:00:00Z")), { minutesBefore: 120, date: "2026-12-15" });
+  assert.equal(dueEventAlert(ev, new Date("2026-12-15T06:00:00Z")), null); // "on the day" not chosen
+  assert.equal(isDue(ev, new Date("2026-12-14T06:00:00Z")), false);      // never via the normal path
+});
+
+test("yearly event: next year, timed, week before crossing the year", () => {
+  const ev = { kind: "event", id: "n", text: "New year party", date: "2026-01-03", time: "20:00", alerts: [10080, 0], yearly: true, tz: IST };
+  assert.equal(eventOnDay(ev, 2027, 1, 3), true);
+  assert.equal(eventOnDay(ev, 2025, 1, 3), false);
+  // 1 week before 3 Jan 2027 20:00 -> 27 Dec 2026 20:00 Istanbul = 17:00Z
+  assert.deepEqual(dueEventAlert(ev, new Date("2026-12-27T17:00:00Z")), { minutesBefore: 10080, date: "2027-01-03" });
+  assert.deepEqual(dueEventAlert(ev, new Date("2027-01-03T17:00:00Z")), { minutesBefore: 0, date: "2027-01-03" });
+});

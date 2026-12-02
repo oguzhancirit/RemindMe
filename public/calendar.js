@@ -4,13 +4,13 @@
 // with a small second line. Instead of prices, each day shows how many reminders
 // fall on it; tapping a day lists that day's reminders below.
 import { animate } from "./vendor/motion.js";
-import { occursOnDay, isDone, localParts, ymd, daysInMonth } from "./schedule.js";
+import { occursOnDay, isDone, localParts, ymd, daysInMonth, ALERT_LABELS, ALL_DAY_TIME } from "./schedule.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const FADE = { duration: 0.22, ease: [0.23, 1, 0.32, 1] };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function initCalendar({ getReminders, getDone, tz, onToggleSlot }) {
+export function initCalendar({ getReminders, getDone, tz, onToggleSlot, onAddEvent, onDeleteEvent }) {
   const $ = (s) => document.querySelector(s);
   const today = () => localParts(new Date(), tz).date;
   const t0 = today().split("-").map(Number);
@@ -31,10 +31,12 @@ export function initCalendar({ getReminders, getDone, tz, onToggleSlot }) {
     const t = today();
     for (let d = 1; d <= n; d++) {
       const date = ymd(view.y, view.m, d);
-      const count = remindersOn(date).length;
+      const on = remindersOn(date);
+      const count = on.length;
+      const hasEvent = on.some((r) => r.kind === "event");
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "cal-day" + (date === t ? " today" : "") + (date === selected ? " selected" : "") + (date < t ? " past" : "");
+      b.className = "cal-day" + (date === t ? " today" : "") + (date === selected ? " selected" : "") + (date < t ? " past" : "") + (hasEvent ? " has-event" : "");
       b.dataset.date = date;
       b.setAttribute("aria-pressed", String(date === selected));
       b.setAttribute("aria-label", `${d} ${MONTHS[view.m - 1]}, ${count ? `${count} reminder${count > 1 ? "s" : ""}` : "no reminders"}`);
@@ -59,6 +61,7 @@ export function initCalendar({ getReminders, getDone, tz, onToggleSlot }) {
     }
     const done = getDone();
     for (const r of items) {
+      if (r.kind === "event") { box.append(eventCard(r)); continue; }
       const card = document.createElement("article");
       card.className = "card day-item";
       const title = document.createElement("div");
@@ -85,7 +88,89 @@ export function initCalendar({ getReminders, getDone, tz, onToggleSlot }) {
     if (animated && !reduced) animate(box, { opacity: [0, 1], y: [6, 0] }, FADE);
   }
 
+  // A calendar event: name, time (or all day), chosen alerts, yearly mark, delete.
+  function eventCard(ev) {
+    const card = document.createElement("article");
+    card.className = "card day-item event-item";
+    const [ey] = ev.date.split("-").map(Number);
+    const sy = Number(selected.slice(0, 4));
+    const age = ev.yearly && sy > ey ? ` · ${sy - ey} years` : "";
+    const alerts = (ev.alerts || []).slice().sort((a, b) => b - a).map((m) => ALERT_LABELS[m]).join(" · ");
+    card.innerHTML = `
+      <div class="ev-head"><span class="ev-dot" aria-hidden="true"></span><span class="day-item-text"></span>
+        <button type="button" class="del" aria-label="Delete"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg></button></div>
+      <div class="ev-meta"></div>`;
+    card.querySelector(".day-item-text").textContent = ev.text;
+    card.querySelector(".ev-meta").textContent =
+      `${ev.time ? ev.time : "All day"}${ev.yearly ? " · every year" + age : ""}${alerts ? " · 🔔 " + alerts : " · no alert"}`;
+    card.querySelector(".del").onclick = () => { if (confirm(`Delete “${ev.text}”?`)) { onDeleteEvent?.(ev); renderGrid(); renderDay(); } };
+    return card;
+  }
+
+  // ---- "+ Add to this day" form
+  const form = $("#eventForm");
+  const evState = { time: null, alerts: new Set(), yearly: false };
+  function resetForm() {
+    $("#evText").value = "";
+    $("#evTime").value = "";
+    Object.assign(evState, { time: null, alerts: new Set(), yearly: false });
+    paintForm();
+  }
+  function paintForm() {
+    $("#evAllDay").classList.toggle("on", !evState.time);
+    $("#evAllDay").setAttribute("aria-pressed", String(!evState.time));
+    $("#evTimeLabel").textContent = evState.time || "Set time";
+    document.querySelector(".ev-time-pick").classList.toggle("on", !!evState.time);
+    for (const b of $("#evAlerts").children) {
+      const on = evState.alerts.has(Number(b.dataset.m));
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    }
+    $("#evYearly").classList.toggle("on", evState.yearly);
+    $("#evYearly").setAttribute("aria-pressed", String(evState.yearly));
+    const ref = evState.time || ALL_DAY_TIME;
+    $("#evHint").textContent = evState.alerts.size
+      ? `Alerts are based on ${ref}${evState.time ? "" : " (all-day events)"}.`
+      : "No alert: it will just be shown on the calendar.";
+    $("#evSave").disabled = !$("#evText").value.trim();
+  }
+  function openForm() {
+    resetForm();
+    form.hidden = false;
+    $("#addEventBtn").hidden = true;
+    if (!reduced) animate(form, { opacity: [0, 1], y: [8, 0] }, FADE);
+    setTimeout(() => $("#evText").focus(), 50);
+  }
+  function closeForm() { form.hidden = true; $("#addEventBtn").hidden = false; }
+  $("#addEventBtn").onclick = openForm;
+  $("#evCancel").onclick = closeForm;
+  $("#evText").addEventListener("input", paintForm);
+  $("#evAllDay").onclick = () => { evState.time = null; $("#evTime").value = ""; paintForm(); };
+  const takeTime = () => { const v = $("#evTime").value; if (/^\d{2}:\d{2}/.test(v)) { evState.time = v.slice(0, 5); paintForm(); } };
+  $("#evTime").addEventListener("change", takeTime);
+  $("#evTime").addEventListener("blur", takeTime);
+  $("#evAlerts").onclick = (e) => {
+    const m = e.target.closest("[data-m]")?.dataset.m;
+    if (m == null) return;
+    const n = Number(m);
+    evState.alerts.has(n) ? evState.alerts.delete(n) : evState.alerts.add(n);
+    paintForm();
+  };
+  $("#evYearly").onclick = () => { evState.yearly = !evState.yearly; paintForm(); };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const text = $("#evText").value.trim();
+    if (!text) return;
+    onAddEvent?.({
+      kind: "event", text, date: selected, time: evState.time, alerts: [...evState.alerts].sort((a, b) => a - b),
+      yearly: evState.yearly, tz, times: [], repeat: "none", weekdays: [], monthDays: [], dates: [], startDate: null, endDate: null,
+    });
+    closeForm();
+    renderGrid();
+    renderDay(true);
+  };
+
   function select(date) {
+    closeForm();
     if (date === selected) return;
     selected = date;
     for (const b of document.querySelectorAll(".cal-day")) {

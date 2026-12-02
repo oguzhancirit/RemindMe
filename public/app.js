@@ -1,4 +1,4 @@
-import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES } from "./schedule.js";
+import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
 import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
@@ -38,7 +38,9 @@ let swReg = null;
 const today = () => localParts(new Date(), TZ).date;
 
 // Nothing is preselected: the user picks every part explicitly.
-const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null };
+// onceDate: set by the "In 1 hour"-style quick picks (a one-off on that exact day).
+const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null };
+const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null });
 
 // ---------- helpers ----------
 const $ = (s) => document.querySelector(s);
@@ -75,14 +77,21 @@ function endDateFor(duration, start) {
 // ---------- composer ----------
 const DURATION_TEXT = { month: "for 1 month", year: "for 1 year", forever: "forever" };
 
+// Only the text is required. Without a time it is a note; with a time but no repeat
+// it fires once; with a repeat but no duration it runs until you delete it.
 function missing() {
   if (!$("#text").value.trim()) return "Type what to remember";
-  if (!draft.times.length) return "Add a time";
-  if (!draft.repeat) return "Choose how often";
+  if (draft.repeat && !draft.times.length) return "Add a time";
   if (draft.repeat === "weekly" && !draft.weekdays.length) return "Pick the days";
   if (draft.repeat === "monthly" && !draft.monthDays.length) return "Pick the days";
-  if (!draft.duration) return "Choose for how long";
   return null;
+}
+
+// Day a one-off fires: the quick-pick day, else today if a time is still ahead, else tomorrow.
+function onceDay(times) {
+  if (draft.onceDate) return draft.onceDate;
+  const now = localParts(new Date(), TZ);
+  return times.some((t) => t > now.time) ? now.date : addDays(now.date, 1);
 }
 
 function renderComposer() {
@@ -91,7 +100,7 @@ function renderComposer() {
   box.querySelectorAll(".chip").forEach((c) => c.remove());
   for (const t of [...draft.times].sort()) {
     box.insertBefore(el("span", { class: "chip" }, t,
-      el("button", { type: "button", "aria-label": `Remove ${t}`, onclick: () => { draft.times = draft.times.filter((x) => x !== t); renderComposer(); } }, "×")), add);
+      el("button", { type: "button", "aria-label": `Remove ${t}`, onclick: () => { draft.times = draft.times.filter((x) => x !== t); if (!draft.times.length) draft.onceDate = null; renderComposer(); } }, "×")), add);
   }
   add.querySelector("span").textContent = draft.times.length ? "+ Add" : "+ Add time";
 
@@ -115,7 +124,7 @@ function renderComposer() {
     b.toggleAttribute("data-set", !!text);
   };
   const sortedTimes = [...draft.times].sort();
-  setPick("#pickTime", sortedTimes.length > 1 ? `${sortedTimes[0]} +${sortedTimes.length - 1}` : timeText, "Time");
+  setPick("#pickTime", sortedTimes.length > 1 ? `${sortedTimes[0]} +${sortedTimes.length - 1}` : draft.onceDate && timeText ? `${relDay(draft.onceDate) === "today" ? "" : "Tmrw "}${timeText}` : timeText, "Time");
   setPick("#pickRepeat", repeatText, "Repeat");
   setPick("#pickDuration", durText, "Duration");
   $("#descTime").textContent = timeText || "Pick one or more times";
@@ -125,24 +134,27 @@ function renderComposer() {
   const need = missing();
   pb?.setReady(!need);
   $("#submitBtn").setAttribute("aria-label", need || "Remind me");
+  const dr = draftReminder();
   $("#summary").textContent = need
     ? ($("#text").value.trim() ? `Next: ${need.toLowerCase()} — tap +` : "")
-    : describe({ ...draftReminder(), endDate: null }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration];
+    : dr.repeat === "none" ? "Saved as a note · add a time with + to get notified"
+    : dr.repeat === "dates" ? describe(dr)
+    : describe({ ...dr, endDate: null }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration || "forever"];
   $("#summary").classList.toggle("ready", !need);
 }
 
 function draftReminder() {
   const start = today();
+  const times = [...draft.times].sort();
+  const base = { text: $("#text").value.trim(), times, weekdays: [], monthDays: [], dates: [], startDate: start, endDate: null, tz: TZ };
+  if (!times.length) return { ...base, repeat: "none" };                       // note
+  if (!draft.repeat) return { ...base, repeat: "dates", dates: [onceDay(times)] }; // once
   return {
-    text: $("#text").value.trim(),
-    times: [...draft.times].sort(),
+    ...base,
     repeat: draft.repeat,
     weekdays: [...draft.weekdays].sort(),
     monthDays: [...draft.monthDays].sort((a, b) => a - b),
-    dates: [],
-    startDate: start,
-    endDate: endDateFor(draft.duration, start),
-    tz: TZ,
+    endDate: endDateFor(draft.duration || "forever", start),
   };
 }
 
@@ -165,6 +177,7 @@ function buildComposer() {
     ti.value = "";
     if (/^\d{2}:\d{2}/.test(t)) {
       const v = t.slice(0, 5);
+      if (draft.onceDate) { draft.onceDate = null; draft.times = []; } // exact times replace a quick pick
       if (!draft.times.includes(v)) draft.times.push(v);
       renderComposer();
     }
@@ -178,6 +191,17 @@ function buildComposer() {
   $("#submitBtn").addEventListener("pointerdown", () => { if (document.activeElement === ti) ti.blur(); });
 
   $("#text").addEventListener("input", renderComposer);
+
+  // "In 30 min / 1 hour / 2 hours": a one-off at that exact moment, no repeat or duration needed.
+  $("#quickTimes").onclick = (e) => {
+    const mins = Number(e.target.closest("button")?.dataset.in);
+    if (!mins) return;
+    const at = localParts(new Date(Date.now() + mins * 60000), TZ);
+    Object.assign(draft, { times: [at.time], onceDate: at.date, repeat: null, weekdays: [], monthDays: [], duration: null });
+    renderComposer();
+    pb?.close();
+    toast(`One-off at ${at.time}${at.date !== today() ? " tomorrow" : ""}`);
+  };
   $("#repeat").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.repeat = v; renderComposer(); } };
   $("#duration").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.duration = v; renderComposer(); } };
   $("#form").onsubmit = onSubmit;
@@ -197,6 +221,7 @@ function onSubmit(e) {
   }
   pb?.goo();
   pb?.close();
+  pb?.endCompose();
   const rem = { ...draftReminder(), id: newId(), active: true, createdAt: Date.now() };
   reminders.unshift(rem);
   LS.set("rm.reminders", reminders);
@@ -204,7 +229,7 @@ function onSubmit(e) {
   $("#text").blur();
   const flight = flyToStack($("#submitBtn"), $("#stackBtn"), rem.text);
   $("#text").value = "";
-  Object.assign(draft, { times: [], repeat: null, weekdays: [], monthDays: [], duration: null });
+  Object.assign(draft, EMPTY_DRAFT());
   renderComposer();
   pb?.grow();
   const n = nextOccurrence(rem);
@@ -241,7 +266,8 @@ function describe(r) {
       break;
     }
     case "monthly": when = `Every month on the ${r.monthDays.map((d) => d + ordinal(d)).join(", ")}`; break;
-    case "dates": when = r.dates.map(fmtDate).join(", "); break;
+    case "dates": when = r.dates.length === 1 ? `Once, ${relDay(r.dates[0])}` : r.dates.map(fmtDate).join(", "); break;
+    case "none": return "Note · no reminder time";
   }
   const until = r.repeat === "dates" ? "" : r.endDate ? ` · until ${fmtDate(r.endDate)}` : " · forever";
   return `${when} at ${times}${until}`;
@@ -250,16 +276,21 @@ const ordinal = (n) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd
 
 const ICON_DEL = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg>';
 
+const homeCount = () => reminders.filter((r) => !isEvent(r)).length;
+
 function render({ enter = null, animated = true } = {}) {
   const list = $("#list");
   list.replaceChildren();
-  $("#empty").hidden = reminders.length > 0;
-  $("#count").textContent = reminders.length ? String(reminders.length) : "";
-  $("#badge").hidden = !reminders.length;
-  $("#badge").textContent = String(reminders.length);
-  $("#collapseBtn").hidden = !stackOpen || reminders.length < 2;
+  // Calendar events live on the calendar screen only.
+  const shown = reminders.filter((r) => !isEvent(r));
+  $("#empty").hidden = shown.length > 0;
+  $("#count").textContent = shown.length ? String(shown.length) : "";
+  $("#badge").hidden = !shown.length;
+  $("#badge").textContent = String(shown.length);
+  $("#collapseBtn").hidden = !stackOpen || shown.length < 2;
   let enterEl = null;
-  for (const r of reminders) {
+  for (const r of shown) {
+    const isNote = r.repeat === "none";
     const n = nextOccurrence(r);
     const delBtn = el("button", { class: "del", "aria-label": "Delete", onclick: (e) => { e.stopPropagation(); remove(r); } });
     delBtn.innerHTML = ICON_DEL;
@@ -269,6 +300,7 @@ function render({ enter = null, animated = true } = {}) {
     let status;
     if (complete) status = el("div", { class: "item-next complete" }, "Day complete ✓");
     else if (slots.length) status = el("div", { class: "item-next" }, `${doneCount} of ${slots.length} done today`);
+    else if (isNote) status = el("div", { class: "item-next" }, r.checked ? "Done ✓" : "Note");
     else status = el("div", { class: "item-next" }, n ? `Next: ${relDay(n.date)}, ${n.time}` : "Finished");
     const slotRow = slots.length ? el("div", { class: "slots" }, slots.map((x) =>
       el("button", {
@@ -279,15 +311,16 @@ function render({ enter = null, animated = true } = {}) {
         onclick: (e) => { e.stopPropagation(); toggleSlot(r, x.date, x.time); },
       }, el("span", { class: "tick", "aria-hidden": "true" }), x.time))) : null;
     // Whole-day check (React Bits "Spring Check"): ticks every time slot of today at once.
+    // Notes have no times: their check simply marks the note done.
     const check = springCheck({
       label: r.text,
-      checked: complete,
-      disabled: !slots.length,
-      onToggle: (on) => toggleDay(r, on, check),
+      checked: isNote ? !!r.checked : complete,
+      disabled: !isNote && !slots.length,
+      onToggle: (on) => (isNote ? toggleNote(r, on, check) : toggleDay(r, on, check)),
     });
     check.classList.add("item-text");
-    check.setAttribute("aria-label", `${r.text}: ${slots.length ? "mark all of today done" : "not scheduled today"}`);
-    const card = el("article", { class: `card item${n || slots.length ? "" : " off"}${complete ? " complete" : ""}`, role: "listitem", "data-id": r.id },
+    check.setAttribute("aria-label", `${r.text}: ${isNote ? "mark note done" : slots.length ? "mark all of today done" : "not scheduled today"}`);
+    const card = el("article", { class: `card item${n || slots.length || isNote ? "" : " off"}${complete || (isNote && r.checked) ? " complete" : ""}${isNote ? " note" : ""}`, role: "listitem", "data-id": r.id },
       el("div", { class: "item-main" },
         check,
         el("div", { class: "item-meta" }, describe(r)),
@@ -297,7 +330,7 @@ function render({ enter = null, animated = true } = {}) {
     if (r.id === enter) enterEl = card;
     list.append(card);
   }
-  layoutStack(list, stackOpen || reminders.length < 2, { animated, enter: enterEl });
+  layoutStack(list, stackOpen || shown.length < 2, { animated, enter: enterEl });
   if (screen === "cal") calendar?.refresh();
 }
 
@@ -329,7 +362,7 @@ async function showScreen(name) {
   from.hidden = true;
   to.hidden = false;
   scrollTo({ top: 0 });
-  if (name === "home") layoutStack($("#list"), stackOpen || reminders.length < 2, { animated: false });
+  if (name === "home") layoutStack($("#list"), stackOpen || homeCount() < 2, { animated: false });
   if (!still) animate(to, { opacity: [0, 1], x: [24 * dir, 0] }, { duration: 0.26, ease: [0.23, 1, 0.32, 1] });
   else to.style.opacity = "1";
 }
@@ -356,6 +389,13 @@ function toggleSlot(r, date, time) {
     if (after) toast("Day complete ✓");
   }
   sync();
+}
+
+function toggleNote(r, on, check) {
+  r.checked = on;
+  LS.set("rm.reminders", reminders);
+  sync();
+  setSpringCheck(check, on).then(() => render({ animated: false }));
 }
 
 // Whole-day check: ticks (or clears) all of today's times for this reminder.
@@ -389,8 +429,8 @@ function toggleDay(r, on, check) {
 
 function setStackOpen(open) {
   stackOpen = open;
-  $("#collapseBtn").hidden = !open || reminders.length < 2;
-  layoutStack($("#list"), open || reminders.length < 2);
+  $("#collapseBtn").hidden = !open || homeCount() < 2;
+  layoutStack($("#list"), open || homeCount() < 2);
 }
 
 function remove(r) {
@@ -595,6 +635,12 @@ function localTick() {
   const now = new Date();
   const later = new Date(now.getTime() - FOLLOW_UP_MINUTES * 60000);
   for (const r of reminders) {
+    if (isEvent(r)) {
+      const hit = dueEventAlert(r, now);
+      const k = hit && `ev:${r.id}@${hit.date}-${hit.minutesBefore}@${localParts(now, r.tz).time}`;
+      if (hit && !fired.has(k)) { fired.add(k); fire({ title: "RemindMe · calendar", body: `${r.text} · ${alertPhrase(hit.minutesBefore)}`, reminderId: r.id }); }
+      continue;
+    }
     if (isDue(r, now)) {
       const lp = localParts(now, r.tz), k = firedKey(r, now);
       if (!fired.has(k) && !isDone(done, r.id, lp.date, lp.time)) {
@@ -631,13 +677,25 @@ async function boot() {
     }
   } catch (e) { console.warn("holo mosaic unavailable", e); }
 
-  $("#list").addEventListener("click", () => { if (!stackOpen && reminders.length > 1) setStackOpen(true); });
+  $("#list").addEventListener("click", () => { if (!stackOpen && homeCount() > 1) setStackOpen(true); });
   $("#collapseBtn").onclick = () => setStackOpen(false);
   calendar = initCalendar({
     getReminders: () => reminders,
     getDone: () => done,
     tz: TZ,
     onToggleSlot: (r, date, time) => toggleSlot(r, date, time),
+    onAddEvent: (ev) => {
+      reminders.push({ ...ev, id: newId(), active: true, createdAt: Date.now() });
+      LS.set("rm.reminders", reminders);
+      sync();
+      toast(ev.alerts.length ? "Saved on the calendar 🔔" : "Saved on the calendar");
+      if (ev.alerts.length && window.Notification?.permission === "default") maybeAskPermission();
+    },
+    onDeleteEvent: (ev) => {
+      reminders = reminders.filter((x) => x.id !== ev.id);
+      LS.set("rm.reminders", reminders);
+      sync();
+    },
   });
   setTab($("#screenTabs"), "home", { animated: false });
   $("#screenTabs").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) showScreen(v); };
@@ -645,9 +703,9 @@ async function boot() {
     if (screen !== "home") await showScreen("home");
     bump($("#stackBtn"));
     $("#listSection").scrollIntoView({ behavior: "smooth", block: "start" });
-    if (reminders.length > 1) setStackOpen(true);
+    if (homeCount() > 1) setStackOpen(true);
   };
-  addEventListener("resize", () => layoutStack($("#list"), stackOpen || reminders.length < 2, { animated: false }));
+  addEventListener("resize", () => layoutStack($("#list"), stackOpen || homeCount() < 2, { animated: false }));
   // Reminders saved before this version (or never synced) are pushed to the server on start.
 
   $("#settingsBtn").onclick = () => { updateStatus(); $("#settings").showModal(); };
