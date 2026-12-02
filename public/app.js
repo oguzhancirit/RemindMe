@@ -2,6 +2,12 @@ import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, merg
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
 import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
+import { initPromptBar } from "./promptbar.js";
+import { mountLineSpiral } from "./line-spiral.js";
+
+let spiral = null;
+
+let pb = null;
 import { animate } from "./vendor/motion.js";
 
 let calendar = null;
@@ -89,17 +95,40 @@ function renderComposer() {
   }
   add.querySelector("span").textContent = draft.times.length ? "+ Add" : "+ Add time";
 
-  setTab($("#repeat"), draft.repeat);
+  const shown = (ul) => !ul.closest("[hidden]");
+  setTab($("#repeat"), draft.repeat, { animated: shown($("#repeat")) });
   $("#weekdays").hidden = draft.repeat !== "weekly";
   $("#monthDays").hidden = draft.repeat !== "monthly";
   for (const b of $("#weekdays").children) b.classList.toggle("on", draft.weekdays.includes(+b.dataset.v));
   for (const b of $("#monthDays").children) b.classList.toggle("on", draft.monthDays.includes(+b.dataset.v));
-  setTab($("#duration"), draft.duration);
+  setTab($("#duration"), draft.duration, { animated: shown($("#duration")) });
+
+  // Toolbar picks and menu rows show what is chosen so far.
+  const repeatText = draft.repeat === "daily" ? "Every day"
+    : draft.repeat === "weekly" ? (draft.weekdays.length ? [1, 2, 3, 4, 5, 6, 0].filter((d) => draft.weekdays.includes(d)).map((d) => DOW[d].slice(0, 2)).join(" ") : "Weekdays")
+    : draft.repeat === "monthly" ? (draft.monthDays.length ? "Days " + [...draft.monthDays].sort((a, b) => a - b).join(", ") : "Month days") : null;
+  const durText = { month: "1 month", year: "1 year", forever: "Forever" }[draft.duration] || null;
+  const timeText = draft.times.length ? [...draft.times].sort().join(", ") : null;
+  const setPick = (id, text, fallback) => {
+    const b = $(id);
+    b.querySelector("span").textContent = text || fallback;
+    b.toggleAttribute("data-set", !!text);
+  };
+  const sortedTimes = [...draft.times].sort();
+  setPick("#pickTime", sortedTimes.length > 1 ? `${sortedTimes[0]} +${sortedTimes.length - 1}` : timeText, "Time");
+  setPick("#pickRepeat", repeatText, "Repeat");
+  setPick("#pickDuration", durText, "Duration");
+  $("#descTime").textContent = timeText || "Pick one or more times";
+  $("#descRepeat").textContent = repeatText || "How often";
+  $("#descDuration").textContent = durText || "How long it runs";
 
   const need = missing();
-  $("#submitBtn").disabled = !!need;
-  $("#submitBtn").textContent = need || "Remind me";
-  $("#summary").textContent = need ? "" : describe({ ...draftReminder(), endDate: null }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration];
+  pb?.setReady(!need);
+  $("#submitBtn").setAttribute("aria-label", need || "Remind me");
+  $("#summary").textContent = need
+    ? ($("#text").value.trim() ? `Next: ${need.toLowerCase()} — tap +` : "")
+    : describe({ ...draftReminder(), endDate: null }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration];
+  $("#summary").classList.toggle("ready", !need);
 }
 
 function draftReminder() {
@@ -118,6 +147,7 @@ function draftReminder() {
 }
 
 function buildComposer() {
+  pb = initPromptBar();
   for (const i of [1, 2, 3, 4, 5, 6, 0]) {
     $("#weekdays").append(el("button", { type: "button", "data-v": i, onclick: () => toggle(draft.weekdays, i) }, DOW[i].slice(0, 2)));
   }
@@ -153,9 +183,20 @@ function buildComposer() {
   $("#form").onsubmit = onSubmit;
 }
 
+// Which menu panel fixes each missing piece.
+const PANEL_FOR = { "Add a time": "time", "Choose how often": "repeat", "Pick the days": "repeat", "Choose for how long": "duration" };
+
 function onSubmit(e) {
   e.preventDefault();
-  if (missing()) return renderComposer();
+  const need = missing();
+  if (need) {
+    renderComposer();
+    if (need === "Type what to remember") $("#text").focus();
+    else pb?.open(PANEL_FOR[need] || "root");
+    return;
+  }
+  pb?.goo();
+  pb?.close();
   const rem = { ...draftReminder(), id: newId(), active: true, createdAt: Date.now() };
   reminders.unshift(rem);
   LS.set("rm.reminders", reminders);
@@ -165,6 +206,7 @@ function onSubmit(e) {
   $("#text").value = "";
   Object.assign(draft, { times: [], repeat: null, weekdays: [], monthDays: [], duration: null });
   renderComposer();
+  pb?.grow();
   const n = nextOccurrence(rem);
   flight.then(() => {
     render({ enter: rem.id });
@@ -266,8 +308,22 @@ async function showScreen(name) {
   const from = $(screen === "home" ? "#screenHome" : "#screenCal");
   const to = $(name === "home" ? "#screenHome" : "#screenCal");
   screen = name;
+  pb?.close();
+  document.body.classList.toggle("on-cal", name === "cal");
   setTab($("#screenTabs"), name);
-  if (name === "cal") calendar.goToday();
+  if (name === "cal") {
+    calendar.goToday();
+    // Line Spiral (React Bits) as a translucent layer behind the calendar; started on first visit.
+    if (!spiral) {
+      try {
+        const dark = matchMedia("(prefers-color-scheme: dark)");
+        spiral = mountLineSpiral($("#calBg"), {
+          colors: ["#7c5cff", "#ff5e87", "#6fd6f7", "#b39dff"], speed: 0.6, lines: 6, glow: 0.7, lightMode: !dark.matches,
+        });
+        dark.addEventListener?.("change", (e) => spiral?.set({ lightMode: !e.matches }));
+      } catch (e) { console.warn("line spiral unavailable", e); }
+    }
+  }
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!still) await animate(from, { opacity: 0, x: -24 * dir }, { duration: 0.18, ease: [0.4, 0, 1, 1] });
   from.hidden = true;

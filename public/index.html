@@ -49,44 +49,10 @@
     </section>
 
     <!-- Composer -->
-    <form class="card composer" id="form" autocomplete="off" novalidate>
+    <section class="hero">
       <p class="kicker" id="kicker">Today</p>
       <h1 class="typer" aria-live="polite"><span id="typed"></span><span class="caret" aria-hidden="true"></span></h1>
-      <textarea id="text" rows="2" maxlength="500" placeholder="Type here…"></textarea>
-
-      <div class="step">
-        <span class="step-label">Time</span>
-        <div class="chips" id="times">
-          <label class="add-chip">
-            <span>+ Add time</span>
-            <input type="time" id="timeInput" aria-label="Add a time" />
-          </label>
-        </div>
-      </div>
-
-      <div class="step">
-        <span class="step-label">Repeat</span>
-        <ul class="tabs" id="repeat">
-          <li><button type="button" data-v="daily">Every day</button></li>
-          <li><button type="button" data-v="weekly">Weekdays</button></li>
-          <li><button type="button" data-v="monthly">Month days</button></li>
-        </ul>
-        <div class="days" id="weekdays" hidden></div>
-        <div class="month-grid" id="monthDays" hidden></div>
-      </div>
-
-      <div class="step">
-        <span class="step-label">For</span>
-        <ul class="tabs" id="duration">
-          <li><button type="button" data-v="month">1 month</button></li>
-          <li><button type="button" data-v="year">1 year</button></li>
-          <li><button type="button" data-v="forever">Forever</button></li>
-        </ul>
-      </div>
-
-      <p class="summary" id="summary"></p>
-      <button type="submit" class="btn primary wide" id="submitBtn" disabled>Remind me</button>
-    </form>
+    </section>
 
     <section class="list" id="listSection">
       <div class="list-head">
@@ -101,6 +67,7 @@
     <!-- Calendar screen (layout after Kokonut UI "Stay Picker", MIT) -->
     <div class="screen" id="screenCal" hidden>
       <section class="card cal" aria-label="Calendar">
+        <div class="cal-bg" id="calBg" aria-hidden="true"></div>
         <div class="cal-head">
           <div class="cal-title-wrap"><p class="cal-title" id="calTitle"></p></div>
           <div class="cal-nav">
@@ -122,6 +89,73 @@
       </section>
     </div>
   </main>
+
+
+  <!-- Composer: React Bits "Prompt Bar" layout, docked above the tab bar -->
+  <form class="prompt-bar" id="form" autocomplete="off" novalidate>
+    <div class="prompt-bar__menu" id="pbMenu" hidden>
+      <div class="pb-panel" data-panel="root" role="listbox" aria-label="Reminder details">
+        <span class="prompt-bar__glow" id="pbGlow" aria-hidden="true"></span>
+        <button type="button" class="prompt-bar__row" data-open="time" role="option">
+          <span class="prompt-bar__row-icon"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="prompt-bar__row-name">Time</span>
+          <span class="prompt-bar__row-desc" id="descTime">Pick one or more times</span><span class="prompt-bar__row-go"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        <button type="button" class="prompt-bar__row" data-open="repeat" role="option">
+          <span class="prompt-bar__row-icon"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="prompt-bar__row-name">Repeat</span>
+          <span class="prompt-bar__row-desc" id="descRepeat">How often</span><span class="prompt-bar__row-go"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        <button type="button" class="prompt-bar__row" data-open="duration" role="option">
+          <span class="prompt-bar__row-icon"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 2.3A4 4 0 0 0 8 17.5V21M16 3v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="prompt-bar__row-name">Duration</span>
+          <span class="prompt-bar__row-desc" id="descDuration">How long it runs</span><span class="prompt-bar__row-go"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+      </div>
+
+      <div class="pb-panel" data-panel="time" hidden>
+        <div class="pb-panel-head"><button type="button" class="pb-back" aria-label="Back"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span>Time</span></div>
+        <div class="chips" id="times">
+          <label class="add-chip">
+            <span>+ Add time</span>
+            <input type="time" id="timeInput" aria-label="Add a time" />
+          </label>
+        </div>
+      </div>
+
+      <div class="pb-panel" data-panel="repeat" hidden>
+        <div class="pb-panel-head"><button type="button" class="pb-back" aria-label="Back"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span>Repeat</span></div>
+        <ul class="tabs" id="repeat">
+          <li><button type="button" data-v="daily">Every day</button></li>
+          <li><button type="button" data-v="weekly">Weekdays</button></li>
+          <li><button type="button" data-v="monthly">Month days</button></li>
+        </ul>
+        <div class="days" id="weekdays" hidden></div>
+        <div class="month-grid" id="monthDays" hidden></div>
+      </div>
+
+      <div class="pb-panel" data-panel="duration" hidden>
+        <div class="pb-panel-head"><button type="button" class="pb-back" aria-label="Back"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span>Duration</span></div>
+        <ul class="tabs" id="duration">
+          <li><button type="button" data-v="month">1 month</button></li>
+          <li><button type="button" data-v="year">1 year</button></li>
+          <li><button type="button" data-v="forever">Forever</button></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="prompt-bar__field" id="pbField">
+      <canvas class="prompt-bar__sparks" id="pbSparks" aria-hidden="true"></canvas>
+      <textarea class="prompt-bar__input" id="text" rows="1" maxlength="500" placeholder="What do you want to remember?" aria-label="What do you want to remember?"></textarea>
+      <div class="prompt-bar__bar">
+        <button type="button" class="prompt-bar__tool" id="pbPlus" aria-label="Add time, repeat and duration" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <div class="pb-picks">
+          <button type="button" class="prompt-bar__pick" data-open="time" id="pickTime"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Time</span></button>
+          <button type="button" class="prompt-bar__pick" data-open="repeat" id="pickRepeat"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Repeat</span></button>
+          <button type="button" class="prompt-bar__pick" data-open="duration" id="pickDuration"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l-2.4 2.3A4 4 0 0 0 8 17.5V21M16 3v3.5a4 4 0 0 1-1.6 3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Duration</span></button>
+        </div>
+        <span class="prompt-bar__spacer"></span>
+        <button type="submit" class="prompt-bar__send" id="submitBtn" aria-label="Remind me">
+          <svg class="prompt-bar__glyph" id="pbGlyph" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4.5L18.5 11L14.25 11L14.25 19.5L9.75 19.5L9.75 11L5.5 11Z"/></svg>
+        </button>
+      </div>
+    </div>
+    <p class="summary" id="summary" aria-live="polite"></p>
+  </form>
 
   <!-- Bottom navigation (tab-select indicator) -->
   <nav class="tabbar" aria-label="Screens">
