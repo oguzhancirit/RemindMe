@@ -1,0 +1,202 @@
+// RemindMe — Cloudflare Worker
+//  • serves the PWA from /public (static assets)
+//  • /api/*  : device registration + reminder sync, test push, snooze
+//  • cron    : every minute, sends Web Push for reminders that are due
+//
+// Storage (KV namespace REMINDERS):
+//   "devices"     -> JSON array of device ids
+//   "dev:<id>"    -> { subscription, tz, reminders: [...], snoozes: [...], updatedAt }
+
+import { isDue } from "../public/schedule.js";
+import { sendPush } from "./webpush.js";
+
+const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const MAX_REMINDERS = 200;
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+
+function vapidFromEnv(env) {
+  return {
+    publicKey: env.VAPID_PUBLIC_KEY,
+    privateKey: env.VAPID_PRIVATE_KEY,
+    subject: env.VAPID_SUBJECT || "mailto:remindme@example.com",
+  };
+}
+
+async function getIndex(env) {
+  return (await env.REMINDERS.get("devices", "json")) || [];
+}
+
+async function getDevice(env, id) {
+  return env.REMINDERS.get(`dev:${id}`, "json");
+}
+
+async function putDevice(env, id, dev) {
+  dev.updatedAt = Date.now();
+  await env.REMINDERS.put(`dev:${id}`, JSON.stringify(dev));
+  const idx = await getIndex(env);
+  if (!idx.includes(id)) {
+    idx.push(id);
+    await env.REMINDERS.put("devices", JSON.stringify(idx));
+  }
+}
+
+async function removeDevice(env, id) {
+  await env.REMINDERS.delete(`dev:${id}`);
+  const idx = (await getIndex(env)).filter((x) => x !== id);
+  await env.REMINDERS.put("devices", JSON.stringify(idx));
+}
+
+function sanitizeReminder(r) {
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const date = /^\d{4}-\d{2}-\d{2}$/;
+  return {
+    id: String(r.id || "").slice(0, 64),
+    text: String(r.text || "").slice(0, 500),
+    active: r.active !== false,
+    times: (r.times || []).filter((t) => time.test(t)).slice(0, 24),
+    repeat: ["daily", "weekly", "monthly", "dates"].includes(r.repeat) ? r.repeat : "daily",
+    weekdays: (r.weekdays || []).map(Number).filter((n) => n >= 0 && n <= 6),
+    monthDays: (r.monthDays || []).map(Number).filter((n) => n >= 1 && n <= 31),
+    dates: (r.dates || []).filter((d) => date.test(d)).slice(0, 366),
+    startDate: date.test(r.startDate) ? r.startDate : null,
+    endDate: date.test(r.endDate) ? r.endDate : null,
+    tz: String(r.tz || "UTC").slice(0, 64),
+  };
+}
+
+function reminderPayload(rem, extra = {}) {
+  return {
+    title: "RemindMe",
+    body: rem.text,
+    reminderId: rem.id,
+    tag: `${rem.id}-${Date.now()}`,
+    ...extra,
+  };
+}
+
+async function handleApi(request, env, url) {
+  const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
+  const route = parts[1];
+
+  if (route === "config" && request.method === "GET") {
+    return json({ vapidPublicKey: env.VAPID_PUBLIC_KEY || null });
+  }
+
+  const id = parts[2];
+  if (!id || !ID_RE.test(id)) return json({ error: "bad device id" }, 400);
+
+  // PUT /api/device/:id  { subscription, tz, reminders }
+  if (route === "device" && request.method === "PUT") {
+    const body = await request.json().catch(() => null);
+    if (!body) return json({ error: "bad json" }, 400);
+    const prev = (await getDevice(env, id)) || {};
+    const dev = {
+      subscription: body.subscription?.endpoint ? body.subscription : prev.subscription || null,
+      tz: String(body.tz || prev.tz || "UTC").slice(0, 64),
+      reminders: Array.isArray(body.reminders)
+        ? body.reminders.slice(0, MAX_REMINDERS).map(sanitizeReminder)
+        : prev.reminders || [],
+      snoozes: prev.snoozes || [],
+    };
+    await putDevice(env, id, dev);
+    return json({ ok: true, hasSubscription: !!dev.subscription });
+  }
+
+  if (route === "device" && request.method === "DELETE") {
+    await removeDevice(env, id);
+    return json({ ok: true });
+  }
+
+  // POST /api/test/:id  -> send a push right now
+  if (route === "test" && request.method === "POST") {
+    const dev = await getDevice(env, id);
+    if (!dev?.subscription) return json({ error: "no subscription for this device" }, 404);
+    const res = await sendPush(
+      dev.subscription,
+      { title: "RemindMe", body: "Notifications are working 🎉", tag: `test-${Date.now()}`, test: true, device: id },
+      vapidFromEnv(env),
+    );
+    return json({ ok: res.ok, status: res.status }, res.ok ? 200 : 502);
+  }
+
+  // POST /api/snooze/:id  { reminderId, text, minutes }
+  if (route === "snooze" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const dev = await getDevice(env, id);
+    if (!dev) return json({ error: "unknown device" }, 404);
+    const minutes = Math.min(Math.max(Number(body.minutes) || 10, 1), 240);
+    const at = Math.floor(Date.now() / 60000) + minutes; // epoch minutes
+    dev.snoozes = (dev.snoozes || []).filter((s) => s.at > at - 1440).slice(-50);
+    dev.snoozes.push({ at, reminderId: String(body.reminderId || ""), text: String(body.text || "").slice(0, 500) });
+    await putDevice(env, id, dev);
+    return json({ ok: true, at: at * 60000 });
+  }
+
+  return json({ error: "not found" }, 404);
+}
+
+async function runCron(scheduledTime, env) {
+  const vapid = vapidFromEnv(env);
+  if (!vapid.publicKey || !vapid.privateKey) {
+    console.log("VAPID keys missing; skipping");
+    return;
+  }
+  const instant = new Date(scheduledTime);
+  const minute = Math.floor(scheduledTime / 60000);
+  const ids = await getIndex(env);
+
+  for (const id of ids) {
+    const dev = await getDevice(env, id);
+    if (!dev?.subscription) continue;
+
+    const due = (dev.reminders || []).filter((r) => isDue(r, instant)).map((r) => reminderPayload(r, { device: id }));
+
+    const snoozes = dev.snoozes || [];
+    const dueSnoozes = snoozes.filter((s) => s.at <= minute);
+    for (const s of dueSnoozes) {
+      due.push({ title: "RemindMe · snoozed", body: s.text, reminderId: s.reminderId, tag: `snz-${s.reminderId}-${s.at}`, device: id });
+    }
+
+    let gone = false;
+    for (const payload of due) {
+      try {
+        const res = await sendPush(dev.subscription, payload, vapid);
+        if (res.status === 404 || res.status === 410) { gone = true; break; }
+        if (!res.ok) console.log(`push ${id} -> ${res.status} ${await res.text()}`);
+      } catch (e) {
+        console.log(`push ${id} failed: ${e}`);
+      }
+    }
+
+    if (gone) {
+      dev.subscription = null;
+      await putDevice(env, id, dev);
+    } else if (dueSnoozes.length) {
+      dev.snoozes = snoozes.filter((s) => s.at > minute);
+      await putDevice(env, id, dev);
+    }
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        return await handleApi(request, env, url);
+      } catch (e) {
+        return json({ error: String(e) }, 500);
+      }
+    }
+    return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runCron(controller.scheduledTime, env));
+  },
+};

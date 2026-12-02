@@ -1,0 +1,18 @@
+{
+  "name": "remindme",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Installable reminder web app (PWA) with push notifications, powered by a Cloudflare Worker.",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "vapid": "node scripts/gen-vapid.mjs",
+    "icons": "python3 scripts/gen-icons.py",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "http_ece": "^1.2.0",
+    "wrangler": "^4.50.0"
+  }
+}

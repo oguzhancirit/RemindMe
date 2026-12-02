@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "remindme",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Every minute: check which reminders are due and send push notifications.
+  "triggers": { "crons": ["* * * * *"] },
+  "kv_namespaces": [
+    // Create with:  npx wrangler kv namespace create REMINDERS
+    // then paste the returned id here.
+    { "binding": "REMINDERS", "id": "REPLACE_WITH_YOUR_KV_ID" }
+  ],
+  "vars": {
+    "VAPID_SUBJECT": "mailto:you@example.com"
+  }
+  // Secrets (set with `npx wrangler secret put <NAME>`):
+  //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY   -> generate with `npm run vapid`
+}

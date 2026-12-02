@@ -1,0 +1,66 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isDue, nextOccurrence, zonedToUtc, addMonths, occursOnDay } from "../public/schedule.js";
+
+const IST = "Europe/Istanbul"; // UTC+3, no DST
+const base = { id: "a", text: "Drink water", active: true, tz: IST, startDate: "2026-12-01", endDate: null };
+
+test("daily, three times a day", () => {
+  const r = { ...base, repeat: "daily", times: ["08:00", "13:00", "20:00"] };
+  assert.equal(isDue(r, new Date("2026-12-02T05:00:00Z")), true);  // 08:00 Istanbul
+  assert.equal(isDue(r, new Date("2026-12-02T10:00:00Z")), true);  // 13:00
+  assert.equal(isDue(r, new Date("2026-12-02T10:01:00Z")), false);
+  assert.equal(isDue(r, new Date("2026-11-30T05:00:00Z")), false); // before start
+});
+
+test("end date is inclusive", () => {
+  const r = { ...base, repeat: "daily", times: ["09:00"], endDate: "2026-12-31" };
+  assert.equal(isDue(r, new Date("2026-12-31T06:00:00Z")), true);
+  assert.equal(isDue(r, new Date("2027-01-01T06:00:00Z")), false);
+});
+
+test("weekly on chosen weekdays", () => {
+  const r = { ...base, repeat: "weekly", weekdays: [1, 3], times: ["07:30"] }; // Mon, Wed
+  assert.equal(isDue(r, new Date("2026-12-07T04:30:00Z")), true);  // Mon 7 Dec
+  assert.equal(isDue(r, new Date("2026-12-08T04:30:00Z")), false); // Tue
+});
+
+test("monthly day 31 falls back to last day of short months", () => {
+  const r = { ...base, repeat: "monthly", monthDays: [31], times: ["10:00"] };
+  assert.equal(occursOnDay(r, 2027, 2, 28), true);
+  assert.equal(occursOnDay(r, 2027, 2, 27), false);
+  assert.equal(occursOnDay(r, 2026, 12, 31), true);
+});
+
+test("specific dates", () => {
+  const r = { ...base, repeat: "dates", dates: ["2026-12-24"], times: ["18:00"] };
+  assert.equal(isDue(r, new Date("2026-12-24T15:00:00Z")), true);
+  assert.equal(isDue(r, new Date("2026-12-25T15:00:00Z")), false);
+});
+
+test("inactive never fires", () => {
+  const r = { ...base, active: false, repeat: "daily", times: ["08:00"] };
+  assert.equal(isDue(r, new Date("2026-12-02T05:00:00Z")), false);
+});
+
+test("nextOccurrence", () => {
+  const r = { ...base, repeat: "daily", times: ["20:00", "08:00"] };
+  assert.deepEqual(nextOccurrence(r, new Date("2026-12-02T06:00:00Z")), { date: "2026-12-02", time: "20:00" });
+  assert.deepEqual(nextOccurrence(r, new Date("2026-12-02T18:00:00Z")), { date: "2026-12-03", time: "08:00" });
+  const m = { ...base, repeat: "monthly", monthDays: [15], times: ["09:00"] };
+  assert.deepEqual(nextOccurrence(m, new Date("2026-12-20T06:00:00Z")), { date: "2027-01-15", time: "09:00" });
+  const ended = { ...base, repeat: "daily", times: ["08:00"], endDate: "2026-12-01" };
+  assert.equal(nextOccurrence(ended, new Date("2026-12-02T06:00:00Z")), null);
+});
+
+test("DST zone conversion", () => {
+  assert.equal(zonedToUtc("2026-07-01", "09:00", "Europe/Berlin").toISOString(), "2026-07-01T07:00:00.000Z");
+  assert.equal(zonedToUtc("2026-12-01", "09:00", "Europe/Berlin").toISOString(), "2026-12-01T08:00:00.000Z");
+  const r = { ...base, tz: "America/New_York", repeat: "daily", times: ["09:00"] };
+  assert.equal(isDue(r, new Date("2026-12-02T14:00:00Z")), true);
+});
+
+test("addMonths clamps", () => {
+  assert.equal(addMonths("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonths("2026-12-02", 12), "2027-12-02");
+});
