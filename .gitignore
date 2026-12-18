@@ -4,3 +4,9 @@ node_modules/
 *.log
 src/assets.gen.js
 public/vendor/
+
+# Gizli anahtarlar asla commit edilmez
+.env
+.env.*
+!.env.example
+*.pem
