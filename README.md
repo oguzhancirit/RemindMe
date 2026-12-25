@@ -124,3 +124,14 @@ Not: Sunucu yoksa uygulama "Offline mode"a geçer ve hatırlatıcılar sadece uy
 Telefon ve sunucu hatırlatıcıları **kayıt bazında birleştirir** (en yeni düzenleme kazanır); silinenler
 "tombstone" olarak tutulur ki eski bir kopya onları geri getirmesin. Günü geçmiş tek seferlik hatırlatıcılar,
 tekrarlanmayan takvim etkinlikleri ve bitiş tarihi geçmiş tekrarlar otomatik kaldırılır.
+
+## Kod yapısı
+
+Sunucu (`src/`): `worker.js` (yönlendirme + dakikalık tetik), `store.js` (Durable Objects: cihaz başına
+`DeviceStore`, cihaz listesi `Registry`), `logic.js` (eşitleme ve bildirim kuralları, Cloudflare'siz — testli),
+`webpush.js`.
+
+Uygulama (`public/`): `app.js` (açılış, ekranlar), `state.js` (durum, yerel kayıt, eşitleme — arayüze
+bağımlı değil), `ui.js` (DOM ve biçim yardımcıları), `composer.js` (Prompt Bar ve ekleme sayfası),
+`voice-ui.js` + `voice.js` (sesli giriş), `list.js` (klasörler, kartlar, tikler), `alerts.js` (bildirim izni,
+uygulama içi uyarı), `settings.js`, `calendar.js`, `schedule.js` (istemci ve sunucunun ortak zamanlama kuralları).
