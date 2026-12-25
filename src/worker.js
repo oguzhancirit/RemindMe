@@ -7,7 +7,7 @@
 //   "devices"     -> JSON array of device ids
 //   "dev:<id>"    -> { subscription, tz, reminders: [...], snoozes: [...], updatedAt }
 
-import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES, dueEventAlert, alertPhrase, occursOnDay, eventOnDay, addDays } from "../public/schedule.js";
+import { isDue, localParts, isDone, mergeDone, pruneDone, slotKey, FOLLOW_UP_MINUTES, dueEventAlert, alertPhrase, occursOnDay, eventOnDay, addDays, mergeReminders, mergeTombstones } from "../public/schedule.js";
 import { sendPush } from "./webpush.js";
 import ASSETS from "./assets.gen.js";
 
@@ -83,6 +83,7 @@ function sanitizeReminder(r) {
     nag: [5, 10, 15].includes(Number(r.nag)) ? Number(r.nag) : 0,
     checked: !!r.checked,
     createdAt: Number(r.createdAt) || undefined,
+    updatedAt: Number(r.updatedAt) || 0,
     duration: typeof r.duration === "string" ? r.duration.slice(0, 12) : undefined,
     weekdays: (r.weekdays || []).map(Number).filter((n) => n >= 0 && n <= 6),
     monthDays: (r.monthDays || []).map(Number).filter((n) => n >= 1 && n <= 31),
@@ -123,18 +124,21 @@ async function handleApi(request, env, url) {
     const body = await request.json().catch(() => null);
     if (!body) return json({ error: "bad json" }, 400);
     const prev = (await getDevice(env, id)) || {};
+    // Merge per reminder (newest edit wins) instead of replacing the list, so two copies of
+    // the app — or a stale one — cannot wipe each other's changes. Deletions are tombstones.
+    const deleted = mergeTombstones(prev.deleted, body.deleted);
+    const incoming = Array.isArray(body.reminders) ? body.reminders.slice(0, MAX_REMINDERS).map(sanitizeReminder) : [];
     const dev = {
       subscription: body.subscription?.endpoint ? body.subscription : prev.subscription || null,
       tz: String(body.tz || prev.tz || "UTC").slice(0, 64),
-      reminders: Array.isArray(body.reminders)
-        ? body.reminders.slice(0, MAX_REMINDERS).map(sanitizeReminder)
-        : prev.reminders || [],
+      reminders: mergeReminders(prev.reminders || [], incoming, deleted).slice(0, MAX_REMINDERS),
+      deleted,
       snoozes: prev.snoozes || [],
       done: cleanDone(mergeDone(prev.done, body.done), body.tz || prev.tz),
       digest: body.digest === null ? null : time24.test(body.digest) ? body.digest : prev.digest ?? null,
     };
     await putDevice(env, id, dev);
-    return json({ ok: true, hasSubscription: !!dev.subscription, done: dev.done });
+    return json({ ok: true, hasSubscription: !!dev.subscription, done: dev.done, reminders: dev.reminders, deleted: dev.deleted });
   }
 
   // POST /api/done/:id  { reminderId, date, time, done }  (the notification's "Done" button)
@@ -142,7 +146,7 @@ async function handleApi(request, env, url) {
     const body = await request.json().catch(() => ({}));
     const dev = await getDevice(env, id);
     if (!dev) return json({ error: "unknown device" }, 404);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) || !/^\d{2}:\d{2}$/.test(body.time)) return json({ error: "bad slot" }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date) || !/^(\d{2}:\d{2}|day)$/.test(body.time)) return json({ error: "bad slot" }, 400);
     const key = slotKey(String(body.reminderId || "").slice(0, 64), body.date, body.time);
     dev.done = cleanDone(mergeDone(dev.done, { [key]: [body.done === false ? 0 : 1, Date.now()] }), dev.tz);
     await putDevice(env, id, dev);
@@ -153,7 +157,7 @@ async function handleApi(request, env, url) {
   if (route === "device" && request.method === "GET") {
     const dev = await getDevice(env, id);
     if (!dev) return json({ error: "No data for this code" }, 404);
-    return json({ reminders: dev.reminders || [], done: dev.done || {}, tz: dev.tz, digest: dev.digest ?? null });
+    return json({ reminders: dev.reminders || [], deleted: dev.deleted || {}, done: dev.done || {}, tz: dev.tz, digest: dev.digest ?? null });
   }
 
   if (route === "device" && request.method === "DELETE") {
@@ -224,6 +228,11 @@ async function runCron(scheduledTime, env) {
 
   for (const id of ids) {
     const dev = await getDevice(env, id);
+    // Forget abandoned records (no notifications, nothing saved, untouched for 30 days).
+    if (dev && !dev.subscription && !(dev.reminders || []).length && Date.now() - (dev.updatedAt || 0) > 30 * 86400000) {
+      await removeDevice(env, id);
+      continue;
+    }
     if (!dev?.subscription) continue;
 
     const due = [];
@@ -239,8 +248,8 @@ async function runCron(scheduledTime, env) {
     for (const r of dev.reminders || []) {
       // Calendar events: "1 day before", "2 hours before", ... alerts.
       if (r.kind === "event") {
-        const hit = dueEventAlert(r, instant);
-        if (hit) due.push(reminderPayload(r, { device: id, body: `${r.text} · ${alertPhrase(hit.minutesBefore)}`, title: "RemindMe · calendar", tag: `ev-${r.id}-${hit.date}-${hit.minutesBefore}` }));
+        const hit = dueEventAlert(r, instant, dev.done);
+        if (hit) due.push(reminderPayload(r, { device: id, body: `${r.text} · ${alertPhrase(hit.minutesBefore)}`, title: "RemindMe · calendar", tag: `ev-${r.id}-${hit.date}-${hit.minutesBefore}`, slot: { date: hit.date, time: "day" } }));
         continue;
       }
       // On time — unless it was already ticked off early.

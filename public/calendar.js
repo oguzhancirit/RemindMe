@@ -4,13 +4,14 @@
 // with a small second line. Instead of prices, each day shows how many reminders
 // fall on it; tapping a day lists that day's reminders below.
 import { animate } from "./vendor/motion.js";
-import { occursOnDay, isDone, localParts, ymd, daysInMonth, ALERT_LABELS, ALL_DAY_TIME } from "./schedule.js";
+import { occursOnDay, isDone, localParts, ymd, daysInMonth, ALERT_LABELS, ALL_DAY_TIME, EVENT_DAY } from "./schedule.js";
+import { springCheck, setSpringCheck } from "./fx.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const FADE = { duration: 0.22, ease: [0.23, 1, 0.32, 1] };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function initCalendar({ getReminders, getDone, tz, onToggleSlot, onAddEvent, onDeleteEvent }) {
+export function initCalendar({ getReminders, getDone, tz, onToggleSlot, onAddEvent, onDeleteEvent, onToggleEvent }) {
   const $ = (s) => document.querySelector(s);
   const today = () => localParts(new Date(), tz).date;
   const t0 = today().split("-").map(Number);
@@ -96,13 +97,29 @@ export function initCalendar({ getReminders, getDone, tz, onToggleSlot, onAddEve
     const sy = Number(selected.slice(0, 4));
     const age = ev.yearly && sy > ey ? ` · ${sy - ey} years` : "";
     const alerts = (ev.alerts || []).slice().sort((a, b) => b - a).map((m) => ALERT_LABELS[m]).join(" · ");
+    const date = selected;
+    const completed = isDone(getDone(), ev.id, date, EVENT_DAY);
+    card.classList.toggle("complete", completed);
     card.innerHTML = `
-      <div class="ev-head"><span class="ev-dot" aria-hidden="true"></span><span class="day-item-text"></span>
+      <div class="ev-head"><span class="ev-check"></span>
         <button type="button" class="del" aria-label="Delete"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg></button></div>
       <div class="ev-meta"></div>`;
-    card.querySelector(".day-item-text").textContent = ev.text;
-    card.querySelector(".ev-meta").textContent =
-      `${ev.time ? ev.time : "All day"}${ev.yearly ? " · every year" + age : ""}${alerts ? " · 🔔 " + alerts : " · no alert"}`;
+    // Tick it off (Spring Check): strikes it through and stops its remaining alerts.
+    // A one-time event leaves the calendar once its day is over.
+    const check = springCheck({
+      label: ev.text,
+      checked: completed,
+      onToggle: (on) => {
+        onToggleEvent?.(ev, date, on);
+        setSpringCheck(check, on).then(() => renderDay());
+      },
+    });
+    check.setAttribute("aria-label", `${ev.text}: mark as done`);
+    card.querySelector(".ev-check").replaceWith(check);
+    const when = `${ev.time ? ev.time : "All day"}${ev.yearly ? " · every year" + age : ""}`;
+    card.querySelector(".ev-meta").textContent = completed
+      ? `${when} · Completed ✓${ev.yearly ? "" : " · leaves the calendar after today"}`
+      : `${when}${alerts ? " · 🔔 " + alerts : " · no alert"}`;
     card.querySelector(".del").onclick = () => { if (confirm(`Delete “${ev.text}”?`)) { onDeleteEvent?.(ev); renderGrid(); renderDay(); } };
     return card;
   }

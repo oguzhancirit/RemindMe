@@ -1,4 +1,4 @@
-import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase } from "./schedule.js";
+import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase, isFinished, mergeReminders, mergeTombstones, EVENT_DAY } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
 import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
@@ -105,6 +105,34 @@ let deviceId = LS.get("rm.deviceId", null) || (() => {
 
 let reminders = LS.get("rm.reminders", []);
 let done = LS.get("rm.done", {});
+let tombstones = LS.get("rm.deleted", {}); // { id: deletedAtMs } — deletions that must sync
+// Every reminder carries updatedAt so the server can merge copies (newest edit wins).
+if (reminders.some((r) => !r.updatedAt)) {
+  reminders = reminders.map((r) => (r.updatedAt ? r : { ...r, updatedAt: r.createdAt || 1 }));
+  LS.set("rm.reminders", reminders);
+}
+const touch = (r) => { r.updatedAt = Date.now(); return r; };
+function persist() { LS.set("rm.reminders", reminders); sync(); }
+function forget(ids) {
+  const now = Date.now();
+  for (const id of ids) tombstones[id] = now;
+  tombstones = mergeTombstones(tombstones, {});
+  LS.set("rm.deleted", tombstones);
+  reminders = reminders.filter((r) => !ids.includes(r.id));
+}
+// One-off reminders and calendar events whose day has passed, and repeats past their end
+// date, leave the app (synced as deletions).
+let cleanedFor = null;
+function cleanupFinished() {
+  const t = today();
+  if (cleanedFor === t) return false;
+  cleanedFor = t;
+  const gone = reminders.filter((r) => isFinished(r, t)).map((r) => r.id);
+  if (!gone.length) return false;
+  forget(gone);
+  persist();
+  return true;
+}
 let server = { ok: false, vapidPublicKey: null };
 let swReg = null;
 
@@ -326,10 +354,9 @@ function onSubmit(e) {
   pb?.goo();
   pb?.close();
   pb?.endCompose();
-  const rem = { ...draftReminder(), id: newId(), active: true, createdAt: Date.now() };
+  const rem = touch({ ...draftReminder(), id: newId(), active: true, createdAt: Date.now() });
   reminders.unshift(rem);
-  LS.set("rm.reminders", reminders);
-  sync();
+  persist();
   $("#text").blur();
   const flight = flyToStack($("#submitBtn"), $("#stackBtn"), rem.text);
   $("#text").value = "";
@@ -518,8 +545,8 @@ function nagPill(r) {
     onclick: (e) => {
       e.stopPropagation();
       r.nag = NAG_STEPS[(NAG_STEPS.indexOf(n) + 1) % NAG_STEPS.length];
-      LS.set("rm.reminders", reminders);
-      sync();
+      touch(r);
+      persist();
       render({ animated: false });
       toast(r.nag ? `Nags every ${r.nag} min until done` : "Nagging off");
     },
@@ -528,8 +555,8 @@ function nagPill(r) {
 
 function toggleNote(r, on, check) {
   r.checked = on;
-  LS.set("rm.reminders", reminders);
-  sync();
+  touch(r);
+  persist();
   setSpringCheck(check, on).then(() => render({ animated: false }));
 }
 
@@ -570,10 +597,9 @@ function setStackOpen(open) {
 
 function remove(r) {
   if (!confirm(`Delete “${r.text}”?`)) return;
-  reminders = reminders.filter((x) => x.id !== r.id);
-  LS.set("rm.reminders", reminders);
+  forget([r.id]);
+  persist();
   render();
-  sync();
 }
 
 // ---------- server sync & push ----------
@@ -618,16 +644,24 @@ async function doSync() {
     const res = await fetch(`/api/device/${deviceId}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders, done, digest: LS.get("rm.digest", null) }),
+      body: JSON.stringify({ subscription: sub ? sub.toJSON() : null, tz: TZ, reminders, deleted: tombstones, done, digest: LS.get("rm.digest", null) }),
     });
     LS.set("rm.lastSync", res.ok ? Date.now() : 0);
     if (res.ok) {
       // The server may know about ticks made from a notification's "Done" button.
       const body = await res.json().catch(() => ({}));
+      let changed = false;
       if (body.done) {
         const merged = pruneDone(mergeDone(done, body.done), today());
-        if (JSON.stringify(merged) !== JSON.stringify(done)) { done = merged; LS.set("rm.done", done); render({ animated: false }); }
+        if (JSON.stringify(merged) !== JSON.stringify(done)) { done = merged; LS.set("rm.done", done); changed = true; }
       }
+      // The server merged our list with any other copy (newest edit per reminder wins).
+      if (Array.isArray(body.reminders)) {
+        if (body.deleted) { tombstones = mergeTombstones(tombstones, body.deleted); LS.set("rm.deleted", tombstones); }
+        const merged = mergeReminders(body.reminders, reminders, tombstones);
+        if (JSON.stringify(merged) !== JSON.stringify(reminders)) { reminders = merged; LS.set("rm.reminders", reminders); changed = true; }
+      }
+      if (changed) render({ animated: false });
     }
   } catch { LS.set("rm.lastSync", 0); }
   updateStatus();
@@ -739,6 +773,8 @@ async function restoreFromCode() {
   deviceId = code;
   LS.set("rm.deviceId", code);
   reminders = data.reminders || [];
+  tombstones = mergeTombstones({}, data.deleted || {});
+  LS.set("rm.deleted", tombstones);
   done = pruneDone(data.done || {}, today());
   LS.set("rm.reminders", reminders);
   LS.set("rm.done", done);
@@ -770,12 +806,14 @@ function beep() {
   } catch {}
 }
 
-function showAlert(data) {
+function showAlert(data, { quiet = false } = {}) {
   alertData = data;
   $("#alertText").textContent = data.body || "";
   document.querySelector(".alert-kicker").textContent = data.followUp ? data.title : "Reminder";
   $("#alertDone").textContent = "Done ✓";
   $("#alert").hidden = false;
+  clearInterval(vibeTimer);
+  if (quiet) return; // opened by tapping the notification: no need to ring again
   const buzz = () => { navigator.vibrate?.([400, 150, 400, 150, 800]); beep(); };
   buzz();
   clearInterval(vibeTimer);
@@ -849,6 +887,7 @@ function localTick() {
 
 // ---------- boot ----------
 async function boot() {
+  cleanupFinished();
   buildComposer();
   renderComposer();
   render({ animated: false });
@@ -888,16 +927,20 @@ async function boot() {
     tz: TZ,
     onToggleSlot: (r, date, time) => toggleSlot(r, date, time),
     onAddEvent: (ev) => {
-      reminders.push({ ...ev, id: newId(), active: true, createdAt: Date.now() });
-      LS.set("rm.reminders", reminders);
-      sync();
+      reminders.push(touch({ ...ev, id: newId(), active: true, createdAt: Date.now() }));
+      persist();
       toast(ev.alerts.length ? "Saved on the calendar 🔔" : "Saved on the calendar");
       if (ev.alerts.length && window.Notification?.permission === "default") maybeAskPermission();
     },
-    onDeleteEvent: (ev) => {
-      reminders = reminders.filter((x) => x.id !== ev.id);
-      LS.set("rm.reminders", reminders);
+    onToggleEvent: (ev, date, on) => {
+      setDone(ev.id, date, EVENT_DAY, on);
+      navigator.vibrate?.(on ? [12, 40, 18] : 0);
       sync();
+      if (on) toast(ev.yearly ? "Done ✓ — see you next year" : "Done ✓");
+    },
+    onDeleteEvent: (ev) => {
+      forget([ev.id]);
+      persist();
     },
   });
   setTab($("#screenTabs"), "home", { animated: false });
@@ -936,11 +979,19 @@ async function boot() {
     } catch (e) { console.warn("SW registration failed", e); }
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "reminder" && document.visibilityState === "visible") showAlert(e.data.data);
+      if (e.data?.type === "open") showAlert(e.data.data, { quiet: true });
       if (e.data?.type === "done") {
         const d = e.data.data;
         if (d?.slot) { setDone(d.reminderId, d.slot.date, d.slot.time, true); render({ animated: false }); }
       }
     });
+  }
+
+  // Opened from a notification tap: show that reminder with Done / Snooze.
+  const opened = new URLSearchParams(location.search).get("open");
+  if (opened) {
+    try { showAlert(JSON.parse(opened), { quiet: true }); } catch {}
+    history.replaceState(null, "", "/");
   }
 
   await loadConfig();
@@ -949,8 +1000,8 @@ async function boot() {
 
   navigator.clearAppBadge?.().catch(() => {});
   setInterval(localTick, 15000);
-  setInterval(() => render({ animated: false }), 60000); // keep "Next:" labels fresh
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { render({ animated: false }); navigator.clearAppBadge?.().catch(() => {}); } });
+  setInterval(() => { cleanupFinished(); render({ animated: false }); }, 60000); // day change + fresh labels
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { cleanupFinished(); render({ animated: false }); doSync(); navigator.clearAppBadge?.().catch(() => {}); } });
 }
 
 boot();

@@ -149,7 +149,7 @@ export function mergeDone(...maps) {
 }
 
 // Keep only the last few days of history so the record stays small.
-export function pruneDone(done, today, keepDays = 3) {
+export function pruneDone(done, today, keepDays = 35) {
   const from = addDays(today, -keepDays);
   const out = {};
   for (const [k, v] of Object.entries(done || {})) {
@@ -203,7 +203,7 @@ function shiftLocal(date, time, minutes) {
 }
 
 // If one of the event's alerts is due at this instant, return { minutesBefore, date }, else null.
-export function dueEventAlert(ev, instant) {
+export function dueEventAlert(ev, instant, done) {
   if (!isEvent(ev) || ev.active === false || !(ev.alerts || []).length) return null;
   const lp = localParts(instant, ev.tz);
   const base = ev.time || ALL_DAY_TIME;
@@ -212,6 +212,7 @@ export function dueEventAlert(ev, instant) {
     const [, em, ed] = ev.date.split("-").map(Number);
     if (ev.yearly && y < Number(ev.date.slice(0, 4))) continue;
     const day = ymd(y, em, Math.min(ed, daysInMonth(y, em)));
+    if (done && isDone(done, ev.id, day, EVENT_DAY)) continue; // already completed
     for (const mins of ev.alerts) {
       const at = shiftLocal(day, base, -mins);
       if (at.date === lp.date && at.time === lp.time) return { minutesBefore: mins, date: day };
@@ -222,4 +223,47 @@ export function dueEventAlert(ev, instant) {
 
 export function alertPhrase(mins) {
   return { 0: "today", 120: "in 2 hours", 1440: "tomorrow", 10080: "in 1 week" }[mins] ?? "soon";
+}
+
+
+// ---------- events: completion ----------
+// A calendar event is ticked off once per occurrence, stored under the time slot "day".
+export const EVENT_DAY = "day";
+
+// ---------- finished items ----------
+// One-off things whose day has passed, and repeats whose end date has passed, are finished:
+// the app removes them. Notes and yearly events never finish.
+export function isFinished(r, today) {
+  if (!r) return false;
+  if (r.kind === "event") return !r.yearly && !!r.date && r.date < today;
+  if (r.repeat === "none") return false;
+  if (r.repeat === "dates") return (r.dates || []).length > 0 && r.dates.every((d) => d < today);
+  return !!r.endDate && r.endDate < today;
+}
+
+// ---------- sync: merge by reminder, newest edit wins ----------
+// Each reminder carries updatedAt (ms). Deleted ids are kept as tombstones { id: deletedAtMs }
+// so an older copy elsewhere cannot bring them back. Used by the phone and the server alike.
+export function mergeReminders(serverList = [], clientList = [], tombstones = {}) {
+  const pick = new Map();
+  for (const r of serverList) if (r?.id) pick.set(r.id, r);
+  for (const r of clientList) {
+    if (!r?.id) continue;
+    const cur = pick.get(r.id);
+    if (!cur || (r.updatedAt || 0) >= (cur.updatedAt || 0)) pick.set(r.id, r);
+  }
+  const alive = (r) => !((tombstones[r.id] || 0) >= (r.updatedAt || 0) && tombstones[r.id]);
+  // keep the phone's order, then anything only the server had (made on another device) first
+  const fromClient = clientList.filter((r) => r?.id).map((r) => pick.get(r.id));
+  const onlyServer = serverList.filter((r) => r?.id && !clientList.some((c) => c?.id === r.id)).map((r) => pick.get(r.id));
+  return [...onlyServer, ...fromClient].filter(alive);
+}
+
+export function mergeTombstones(a = {}, b = {}, now = Date.now(), keepMs = 60 * 86400000) {
+  const out = {};
+  for (const src of [a, b]) for (const [id, t] of Object.entries(src || {})) {
+    const ts = Number(t) || 0;
+    if (now - ts < keepMs && ts > (out[id] || 0)) out[id] = ts;
+  }
+  return out;
 }

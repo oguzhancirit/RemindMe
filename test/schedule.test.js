@@ -73,7 +73,7 @@ test("done map merge: newest state wins", () => {
   const m = mergeDone(a, b);
   assert.equal(isDone(m, "r", "2026-12-02", "08:00"), false);
   assert.equal(isDone(m, "r", "2026-12-02", "13:00"), true);
-  assert.deepEqual(Object.keys(pruneDone({ ...m, "r|2026-11-01|08:00": [1, 1] }, "2026-12-02")).length, 2);
+  assert.deepEqual(Object.keys(pruneDone({ ...m, "r|2026-10-01|08:00": [1, 1] }, "2026-12-02")).length, 2);
 });
 
 test("todaySlots marks done / overdue", () => {
@@ -115,4 +115,42 @@ test("yearly event: next year, timed, week before crossing the year", () => {
   // 1 week before 3 Jan 2027 20:00 -> 27 Dec 2026 20:00 Istanbul = 17:00Z
   assert.deepEqual(dueEventAlert(ev, new Date("2026-12-27T17:00:00Z")), { minutesBefore: 10080, date: "2027-01-03" });
   assert.deepEqual(dueEventAlert(ev, new Date("2027-01-03T17:00:00Z")), { minutesBefore: 0, date: "2027-01-03" });
+});
+
+import { mergeReminders, mergeTombstones, isFinished, EVENT_DAY } from "../public/schedule.js";
+
+test("merge: newest edit wins per reminder, other device's new items kept", () => {
+  const server = [{ id: "a", text: "old", updatedAt: 1 }, { id: "c", text: "from tablet", updatedAt: 5 }];
+  const client = [{ id: "a", text: "new", updatedAt: 2 }, { id: "b", text: "phone only", updatedAt: 3 }];
+  const m = mergeReminders(server, client, {});
+  assert.deepEqual(m.map((r) => `${r.id}:${r.text}`), ["c:from tablet", "a:new", "b:phone only"]);
+  // a stale phone copy does not overwrite a newer server edit
+  assert.equal(mergeReminders([{ id: "a", text: "newer", updatedAt: 9 }], [{ id: "a", text: "stale", updatedAt: 2 }], {})[0].text, "newer");
+});
+
+test("merge: tombstones remove deleted reminders unless edited again later", () => {
+  const list = [{ id: "a", updatedAt: 5 }, { id: "b", updatedAt: 20 }];
+  const m = mergeReminders(list, [], { a: 10, b: 10 });
+  assert.deepEqual(m.map((r) => r.id), ["b"]);
+  const t = mergeTombstones({ a: 10 }, { a: 12, old: 1 }, 40, 30);
+  assert.deepEqual(t, { a: 12 });
+});
+
+test("finished items", () => {
+  const today = "2026-12-25";
+  assert.equal(isFinished({ kind: "event", date: "2026-12-24", yearly: false }, today), true);
+  assert.equal(isFinished({ kind: "event", date: "2026-12-24", yearly: true }, today), false);
+  assert.equal(isFinished({ kind: "event", date: "2026-12-25" }, today), false);
+  assert.equal(isFinished({ repeat: "dates", dates: ["2026-12-20"] }, today), true);
+  assert.equal(isFinished({ repeat: "dates", dates: ["2026-12-20", "2026-12-30"] }, today), false);
+  assert.equal(isFinished({ repeat: "daily", endDate: "2026-12-24" }, today), true);
+  assert.equal(isFinished({ repeat: "daily", endDate: null }, today), false);
+  assert.equal(isFinished({ repeat: "none" }, today), false);
+});
+
+test("completed event skips its alerts", () => {
+  const ev = { kind: "event", id: "e", text: "x", date: "2026-12-15", time: "10:00", alerts: [0], yearly: false, tz: IST };
+  const at = new Date("2026-12-15T07:00:00Z");
+  assert.ok(dueEventAlert(ev, at));
+  assert.equal(dueEventAlert(ev, at, { [`e|2026-12-15|${EVENT_DAY}`]: [1, 1] }), null);
 });

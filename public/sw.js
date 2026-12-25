@@ -1,5 +1,5 @@
 // RemindMe service worker: offline shell, push notifications, notification actions.
-const CACHE = "remindme-v22";
+const CACHE = "remindme-v23";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/fx.js", "/vendor/folder.js", "/vendor/folder.css", "/electric-border.js", "/line-spiral.js", "/promptbar.js", "/holo-mosaic.js", "/calendar.js", "/vendor/motion.js", "/schedule.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
@@ -20,6 +20,17 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  // Big files that rarely change: answer from cache at once, refresh in the background.
+  if (/^\/(vendor|fonts|icons)\//.test(url.pathname)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(e.request);
+      const fresh = fetch(e.request).then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => null);
+      if (hit) { e.waitUntil(fresh); return hit; }
+      return (await fresh) || Response.error();
+    })());
+    return;
+  }
   e.respondWith((async () => {
     try {
       const res = await fetch(e.request);
@@ -93,8 +104,15 @@ self.addEventListener("notificationclick", (e) => {
       }
       return;
     }
+    // Tapping the notification itself (iPhone shows no action buttons): open the app straight
+    // onto this reminder so it can be ticked or snoozed in one tap.
+    const open = data.slot || data.reminderId ? { body: data.body, title: data.title, reminderId: data.reminderId, slot: data.slot, followUp: data.followUp } : null;
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (wins.length) return wins[0].focus();
-    return self.clients.openWindow("/");
+    if (wins.length) {
+      const w = await wins[0].focus();
+      if (open) (w || wins[0]).postMessage({ type: "open", data: open });
+      return;
+    }
+    return self.clients.openWindow(open ? `/?open=${encodeURIComponent(JSON.stringify(open))}` : "/");
   })());
 });

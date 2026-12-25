@@ -1222,3 +1222,9 @@ body.composing.keyboard .prompt-bar { bottom: calc(var(--kb) + 10px); }
   background: var(--chip); color: var(--muted); font-weight: 600; font-size: 13px;
 }
 .nag-pill.on { color: var(--caret); border-color: color-mix(in srgb, var(--caret) 45%, transparent); background: color-mix(in srgb, var(--caret) 12%, transparent); }
+
+/* ---- Calendar events: tick off ---- */
+.event-item .ev-head { justify-content: space-between; }
+.event-item .spring-check { flex: 1; min-width: 0; margin: 0; }
+.event-item.complete .ev-meta { color: var(--ok); }
+.event-item .ev-meta { margin-left: 40px; }
