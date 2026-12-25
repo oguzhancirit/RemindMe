@@ -2,6 +2,7 @@
 import { FOLLOW_UP_MINUTES, alertPhrase, dueEventAlert, isDone, isDue, isEvent, localParts } from "./schedule.js";
 import { LS, S, doSync } from "./state.js";
 import { $, isIOS, isStandalone, toast } from "./ui.js";
+import { folderError, folderLib } from "./list.js";
 
 export async function enableNotifications() {
   if (!("Notification" in window)) {
@@ -44,6 +45,9 @@ export function updateStatus() {
   ss.textContent = !S.server.ok ? "Not reachable" : last ? "Connected ✓" : "Not synced";
   ss.className = `status ${S.server.ok && last ? "good" : !S.server.ok ? "bad" : ""}`;
   $("#enableNotif").hidden = perm === "granted";
+  // Only shown when the folder library failed to load (helps tell what went wrong).
+  $("#folderRow").hidden = !!folderLib || !folderError;
+  if (folderError && !folderLib) $("#folderStatus").textContent = `Not loaded: ${folderError.slice(0, 80)}`;
 
   // Banner
   const banner = $("#banner"), btn = $("#bannerBtn");

@@ -19,7 +19,23 @@ export const folderOf = (r) => r.repeat === "none" ? "notes" : r.repeat === "dat
 export let openFolder = null;
 export const folderMounts = new Map();
 export let folderLib = null;
-import("./vendor/folder.js").then((m) => { folderLib = m; render({ animated: false }); }).catch((e) => console.warn("folders unavailable", e));
+export let folderError = null;
+// The folder library loads in the background. A failed module import is remembered by the
+// browser for that URL, so a retry uses a fresh URL; it is tried again a few times and
+// whenever the app comes back to the foreground. The last error is shown in Settings.
+let folderTries = 0, folderLoading = false;
+export function loadFolders() {
+  if (folderLib || folderLoading || folderTries >= 6) return;
+  folderLoading = true;
+  const url = folderTries ? `./vendor/folder.js?retry=${Date.now()}` : "./vendor/folder.js";
+  folderTries++;
+  import(url)
+    .then((m) => { folderLib = m; folderError = null; render({ animated: false }); })
+    .catch((e) => { folderError = String(e?.message || e); console.warn("folders unavailable", e); setTimeout(loadFolders, 1500 * folderTries); })
+    .finally(() => { folderLoading = false; });
+}
+loadFolders();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (folderTries >= 6) folderTries = 3; loadFolders(); } });
 
 export function renderFolders(shown) {
   const box = $("#folders");
