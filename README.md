@@ -107,3 +107,20 @@ Not: Sunucu yoksa uygulama "Offline mode"a geçer ve hatırlatıcılar sadece uy
   Telif © David Haz, MIT + Commons Clause. WebGL bileşenleri vanilla JS'e aktarıldı (render kodu aynı);
   Folder orijinal haliyle `src/reactbits/` altında durur ve React ile `public/vendor/folder.js` olarak paketlenir.
 - Kokonut UI Stay Picker (takvim düzeni), Motion (animasyonlar), Hugeicons Tick02, Inter Tight / JetBrains Mono fontları.
+
+## Hatırlatıcı ekleme
+
+- **Prompt Bar**: yaz ve gönder. Gün/saat seçmezsen not olarak kaydedilir.
+- **+ / Day / Time / Repeat** alttan açılan ekleme sayfasını açar: hızlı seçimler (30 dk / 1 saat / 2 saat sonra,
+  bu akşam, yarın 09:00), haftalık gün şeridi ve ay görünümü, saat çarkı (o günkü diğer hatırlatıcılarla),
+  tekrar (her gün / haftalık / aylık + süre) ve ısrar (Off / 5 / 10 / 15 dk).
+- **🎤 Sesli**: "gün + saat + isim" söyle — örn. *"Çarşamba için 16:50 iş toplantısı kaydet"*,
+  *"Remind me tomorrow at 9 to call mom"*. Saat de anlaşıldıysa hemen oluşturulur (Geri al ile);
+  eksikse ekleme sayfası dolu açılır. Konuşma tanıma yoksa klavyenin 🎤 dikte tuşu kullanılır.
+  Ayrıştırıcı: `public/voice.js`, testler: `test/voice.test.js`.
+
+## Senkronizasyon
+
+Telefon ve sunucu hatırlatıcıları **kayıt bazında birleştirir** (en yeni düzenleme kazanır); silinenler
+"tombstone" olarak tutulur ki eski bir kopya onları geri getirmesin. Günü geçmiş tek seferlik hatırlatıcılar,
+tekrarlanmayan takvim etkinlikleri ve bitiş tarihi geçmiş tekrarlar otomatik kaldırılır.

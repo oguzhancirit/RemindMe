@@ -1,6 +1,7 @@
 import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase, isFinished, mergeReminders, mergeTombstones, EVENT_DAY, occursOnDay } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
 import { createWheel } from "./wheel.js";
+import { parseSpoken } from "./voice.js";
 import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
 import { initPromptBar } from "./promptbar.js";
@@ -169,10 +170,13 @@ const fmtDate = (s) => { const [y, m, d] = s.split("-").map(Number); return `${d
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
-function toast(msg, ms = 2600) {
-  const t = $("#toast");
-  t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+function toast(msg, ms = 2600, action = null) {
+  const t = $("#toast"), b = $("#toastAction");
+  $("#toastText").textContent = msg;
+  b.hidden = !action;
+  if (action) { b.textContent = action.label; b.onclick = () => { t.hidden = true; action.run(); }; }
+  t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), action ? Math.max(ms, 6000) : ms);
 }
 
 function save() { LS.set("rm.reminders", reminders); render(); sync(); }
@@ -526,6 +530,19 @@ function buildComposer() {
   } catch (e) { console.warn("electric border unavailable", e); }
   buildSheet();
   $("#text").addEventListener("input", renderComposer);
+  // voice
+  $("#micBtn").addEventListener("click", openVoice);
+  $("#vsCancel").onclick = closeVoice;
+  $("#voiceSheet").addEventListener("click", (e) => { if (e.target === $("#voiceSheet")) closeVoice(); });
+  $("#vsMic").onclick = () => (listening ? stopListening() : startListening());
+  $("#vsLang").onclick = () => {
+    voiceLang = voiceLang === "tr-TR" ? "en-US" : "tr-TR";
+    LS.set("rm.voiceLang", voiceLang);
+    paintVoice();
+    if (listening) { stopListening(); startListening(); }
+  };
+  $("#vsText").addEventListener("input", paintVoice);
+  $("#vsSave").onclick = () => createFromVoice($("#vsText").value);
   $("#form").onsubmit = onSubmit;
 }
 
@@ -541,7 +558,7 @@ function onSubmit(e) {
   submitReminder();
 }
 
-function submitReminder() {
+function submitReminder({ onSaved } = {}) {
   pb?.goo();
   pb?.endCompose();
   const rem = touch({ ...draftReminder(), id: newId(), active: true, createdAt: Date.now() });
@@ -559,7 +576,8 @@ function submitReminder() {
     render({ enter: rem.id });
     const cell = document.querySelector(`.folder-cell[data-key="${folderOf(rem)}"]`);
     if (cell) bump(cell); // show which folder it went into
-    toast(n ? `Saved ✓  Next: ${relDay(n.date)} at ${n.time}` : "Saved ✓");
+    if (onSaved) onSaved(rem); // the caller shows its own message (e.g. voice: with Undo)
+    else toast(n ? `Saved ✓  Next: ${relDay(n.date)} at ${n.time}` : "Saved ✓");
     typeText($("#typed"), HEADLINE_AGAIN);
     if (window.Notification?.permission === "default") maybeAskPermission();
   });
@@ -1075,6 +1093,111 @@ function localTick() {
       }
     }
   }
+}
+
+// ---------- voice reminders ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let voiceLang = LS.get("rm.voiceLang", (navigator.language || "en").toLowerCase().startsWith("tr") ? "tr-TR" : "en-US");
+let rec = null, listening = false, voiceHeard = "";
+const EXAMPLES = {
+  "tr-TR": "Örnek: “Çarşamba 16:50 iş toplantısı kaydet” · “Yarın saat 9'da dişçi” · “1 saat sonra çamaşırı as” · “Her pazartesi akşam 7 spor”",
+  "en-US": "Try: “Wednesday at 4:50 pm work meeting” · “Remind me tomorrow at 9 to call mom” · “In 30 minutes take out the trash”",
+};
+
+function openVoice() {
+  $("#vsText").value = "";
+  voiceHeard = "";
+  paintVoice();
+  $("#voiceSheet").showModal();
+  if (SR) startListening();
+  else voiceFallback("Voice input isn’t available here. Tap the box and use the 🎤 on your keyboard.");
+}
+function closeVoice() { stopListening(); $("#voiceSheet").close(); }
+function voiceFallback(msg) {
+  $("#vsStatus").textContent = msg;
+  $("#vsMic").classList.remove("on");
+  setTimeout(() => $("#vsText").focus(), 150);
+}
+
+function startListening() {
+  if (!SR) return voiceFallback("Voice input isn’t available here. Tap the box and use the 🎤 on your keyboard.");
+  try {
+    rec = new SR();
+    rec.lang = voiceLang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      let text = "";
+      for (const r of e.results) text += r[0].transcript;
+      $("#vsText").value = text;
+      paintVoice();
+      if (e.results[e.results.length - 1].isFinal) voiceHeard = text;
+    };
+    rec.onerror = (e) => {
+      listening = false;
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") voiceFallback("Microphone access is off for RemindMe. Use the 🎤 on your keyboard instead, or allow it in Settings.");
+      else if (e.error === "no-speech") voiceFallback("Didn’t catch that — tap the microphone and try again.");
+      else voiceFallback("Voice input stopped. Tap the microphone to try again, or type it.");
+    };
+    rec.onend = () => {
+      listening = false;
+      $("#vsMic").classList.remove("on");
+      const text = ($("#vsText").value || voiceHeard).trim();
+      if (!text) { if (!$("#vsStatus").textContent.startsWith("Mic") && !$("#vsStatus").textContent.startsWith("Didn")) $("#vsStatus").textContent = "Tap the microphone and speak"; return; }
+      $("#vsStatus").textContent = "Got it";
+      // a complete sentence (name + time) is created right away, with Undo
+      const r = parseSpoken(text, { tz: TZ });
+      if (r.title && r.times.length) createFromVoice(text);
+    };
+    rec.start();
+    listening = true;
+    $("#vsMic").classList.add("on");
+    $("#vsStatus").textContent = voiceLang === "tr-TR" ? "Dinliyorum… gün, saat ve adını söyle" : "Listening… say the day, time and name";
+  } catch { voiceFallback("Voice input isn’t available here. Tap the box and use the 🎤 on your keyboard."); }
+}
+function stopListening() { try { rec?.abort(); } catch {} listening = false; $("#vsMic").classList.remove("on"); }
+
+function paintVoice() {
+  $("#vsLang").textContent = voiceLang === "tr-TR" ? "TR" : "EN";
+  $("#vsExamples").textContent = EXAMPLES[voiceLang];
+  const text = $("#vsText").value.trim();
+  const r = text ? parseSpoken(text, { tz: TZ }) : null;
+  const chip = (label, value, ok) => el("div", { class: `vs-chip${ok ? "" : " missing"}` }, el("span", {}, label), el("b", {}, value));
+  $("#vsPreview").replaceChildren(...(r ? [
+    chip("Name", r.title || "—", !!r.title),
+    chip("Day", r.date ? dayLabel(r.date) : "Today", true),
+    chip("Time", r.times.length ? r.times.join(", ") : "Not heard", r.times.length > 0),
+    ...(r.repeat ? [chip("Repeat", r.repeat === "daily" ? "Every day" : `Every ${r.weekdays.map((d) => DOW[d]).join(", ")}`, true)] : []),
+  ] : []));
+  $("#vsSave").disabled = !r?.title;
+  $("#vsSave").textContent = r && r.title && !r.times.length ? "Pick a time…" : "Create reminder";
+}
+
+function applyParsed(r) {
+  Object.assign(draft, EMPTY_DRAFT(), {
+    date: r.date || today(), dateTouched: !!r.date, times: r.times, repeat: r.repeat,
+    weekdays: r.weekdays || [], monthDays: [],
+  });
+  editVal = r.times[0] || null;
+  $("#text").value = r.title;
+  pb?.grow();
+  renderComposer();
+}
+
+function createFromVoice(text) {
+  const r = parseSpoken(text, { tz: TZ });
+  if (!r.title) return;
+  applyParsed(r);
+  closeVoice();
+  // no time heard: open the sheet on the time wheel (day and name already filled in)
+  if (!r.times.length || missing()) { openSheet(r.times.length ? "day" : "time"); return; }
+  submitReminder({
+    onSaved: (rem) => toast(`Added “${rem.text}” · ${dayLabel(rem.dates?.[0] || rem.startDate)} ${rem.times.join(", ")}`, 6000, {
+      label: "Undo",
+      run: () => { forget([rem.id]); persist(); render({ animated: false }); toast("Removed"); },
+    }),
+  });
 }
 
 // ---------- boot ----------
