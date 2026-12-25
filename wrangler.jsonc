@@ -6,6 +6,17 @@
   // public/ is embedded into the Worker by scripts/bundle-assets.mjs (runs before dev/deploy).
   // Every minute: check which reminders are due and send push notifications.
   "triggers": { "crons": ["* * * * *"] },
+  // Per-device state lives in Durable Objects (strongly consistent, see src/store.js).
+  "durable_objects": {
+    "bindings": [
+      { "name": "DEVICE", "class_name": "DeviceStore" },
+      { "name": "REGISTRY", "class_name": "Registry" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DeviceStore", "Registry"] }
+  ],
+  // KV is only read to move data written by older versions into the Durable Objects.
   "kv_namespaces": [
     // Create with:  npx wrangler kv namespace create REMINDERS
     // then paste the returned id here.
