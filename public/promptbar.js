@@ -1,20 +1,18 @@
 // Composer behaviour modelled on React Bits "Prompt Bar"
 // (https://reactbits.dev/micro/prompt-bar — Copyright (c) 2026 David Haz, MIT + Commons Clause).
-// Kept from the original: the auto-growing textarea, the "+" menu that pops up above the
-// field with a sliding highlight behind its rows, pill "picks" in the toolbar that open
-// their own menu, the send button's goo squash, and the spark particles + glow that the
-// original shows at max effort (here: when the reminder is ready to send).
+// Kept from the original: the auto-growing textarea, pill "picks" in the toolbar, the send
+// button's goo squash, and the spark particles + glow that the original shows at max effort
+// (here: when the reminder is ready to send). "+" and the picks open the add-reminder sheet.
 import { animate } from "./vendor/motion.js";
 
 const LINE = 22;
 const MAX_ROWS = 4;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function initPromptBar({ onPanel } = {}) {
+export function initPromptBar({ onOpen } = {}) {
   const $ = (s) => document.querySelector(s);
-  const form = $("#form"), menu = $("#pbMenu"), input = $("#text"), plus = $("#pbPlus");
-  const glow = $("#pbGlow"), field = $("#pbField");
-  let panel = null;
+  const form = $("#form"), input = $("#text"), plus = $("#pbPlus");
+  const field = $("#pbField");
 
   // ---- auto-grow textarea (same as original: up to maxRows lines, then scroll)
   const grow = () => {
@@ -23,54 +21,18 @@ export function initPromptBar({ onPanel } = {}) {
     input.style.height = `${Math.min(input.scrollHeight, max)}px`;
     input.style.overflowY = input.scrollHeight > max ? "auto" : "hidden";
   };
-  input.addEventListener("input", () => { grow(); typing.energy = Math.min(1.6, typing.energy + 0.22); typing.strokes = Math.min(4, typing.strokes + 1); close(); });
+  input.addEventListener("input", () => { grow(); typing.energy = Math.min(1.6, typing.energy + 0.22); typing.strokes = Math.min(4, typing.strokes + 1); });
   grow();
 
-  // ---- menu + panels
-  function open(name = "root") {
-    panel = name;
-    menu.hidden = false;
-    for (const p of menu.querySelectorAll(".pb-panel")) p.hidden = p.dataset.panel !== name;
-    plus.setAttribute("aria-expanded", "true");
-    plus.toggleAttribute("data-on", true);
-    for (const b of form.querySelectorAll(".prompt-bar__pick")) b.toggleAttribute("data-on", b.dataset.open === name);
-    menu.dataset.kind = name;
-    // restart the pop animation
-    menu.style.animation = "none"; void menu.offsetHeight; menu.style.animation = "";
-    if (name === "root") moveGlow(menu.querySelector(".prompt-bar__row"), true);
-    onPanel?.(name);
-  }
-  function close() {
-    if (!panel) return;
-    panel = null;
-    menu.hidden = true;
-    plus.setAttribute("aria-expanded", "false");
-    plus.removeAttribute("data-on");
-    for (const b of form.querySelectorAll(".prompt-bar__pick")) b.removeAttribute("data-on");
-  }
-  function moveGlow(row, fresh = false) {
-    if (!row) { glow.style.opacity = "0"; return; }
-    if (fresh) glow.style.transition = "none";
-    glow.style.top = `${row.offsetTop}px`;
-    glow.style.height = `${row.offsetHeight}px`;
-    glow.style.opacity = "1";
-    if (fresh) { void glow.offsetHeight; glow.style.transition = ""; }
-  }
-
+  // ---- "+" and the toolbar picks open the add-reminder sheet at that section
+  const open = (name = null) => onOpen?.(name);
+  const close = () => {};
   plus.addEventListener("mousedown", (e) => e.preventDefault());
-  plus.addEventListener("click", () => (panel ? close() : open("root")));
+  plus.addEventListener("click", () => open(null));
   form.addEventListener("click", (e) => {
     const go = e.target.closest("[data-open]");
-    if (go) { e.preventDefault(); if (panel === go.dataset.open && go.classList.contains("prompt-bar__pick")) close(); else open(go.dataset.open); return; }
-    if (e.target.closest(".pb-back")) open("root");
+    if (go) { e.preventDefault(); open(go.dataset.open); }
   });
-  for (const row of menu.querySelectorAll(".prompt-bar__row")) {
-    row.addEventListener("pointerenter", () => moveGlow(row));
-    row.addEventListener("focus", () => moveGlow(row));
-  }
-  // close when tapping outside (like the original)
-  document.addEventListener("pointerdown", (e) => { if (panel && !form.contains(e.target)) close(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
@@ -84,7 +46,7 @@ export function initPromptBar({ onPanel } = {}) {
   };
   vv?.addEventListener("resize", place);
   vv?.addEventListener("scroll", place);
-  input.addEventListener("focus", () => { document.body.classList.add("composing"); close(); });
+  input.addEventListener("focus", () => { document.body.classList.add("composing"); });
   // "Composing" (tab bar hidden, bar on the keyboard) lasts only while the text field has focus.
   const endCompose = () => document.body.classList.remove("composing");
   input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) endCompose(); }, 0));
@@ -171,7 +133,6 @@ export function initPromptBar({ onPanel } = {}) {
   return {
     open, close, goo, grow,
     endCompose() { input.blur(); endCompose(); },
-    get panel() { return panel; },
     setReady(ready) {
       field.toggleAttribute("data-max", ready);
       send.toggleAttribute("data-armed", ready);

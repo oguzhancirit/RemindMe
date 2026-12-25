@@ -1,5 +1,6 @@
-import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase, isFinished, mergeReminders, mergeTombstones, EVENT_DAY } from "./schedule.js";
+import { nextOccurrence, isDue, localParts, addDays, addMonths, todaySlots, mergeDone, pruneDone, slotKey, isDone, FOLLOW_UP_MINUTES, isEvent, dueEventAlert, alertPhrase, isFinished, mergeReminders, mergeTombstones, EVENT_DAY, occursOnDay } from "./schedule.js";
 import { typeText, setTab, flyToStack, bump, layoutStack, springCheck, setSpringCheck } from "./fx.js";
+import { createWheel } from "./wheel.js";
 import { mountHoloMosaic } from "./holo-mosaic.js";
 import { initCalendar } from "./calendar.js";
 import { initPromptBar } from "./promptbar.js";
@@ -139,11 +140,11 @@ let swReg = null;
 const today = () => localParts(new Date(), TZ).date;
 
 // Nothing is preselected: the user picks every part explicitly.
-// onceDate: set by the "In 1 hour"-style quick picks (a one-off on that exact day).
+// date / dateTouched: the day picked in the add sheet (today until the user picks one).
 // Nagging is on by default (every 10 min until ticked); it can be turned off per reminder.
 const DEFAULT_NAG = 10;
-const draft = { times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: DEFAULT_NAG };
-const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, onceDate: null, nag: DEFAULT_NAG });
+const EMPTY_DRAFT = () => ({ times: [], repeat: null, weekdays: [], monthDays: [], duration: null, date: today(), dateTouched: false, nag: DEFAULT_NAG });
+const draft = EMPTY_DRAFT();
 // Reminders made before "Nag" existed have no nag field: give them the default.
 if (reminders.some((r) => r.nag === undefined && r.times?.length && r.kind !== "event")) {
   reminders = reminders.map((r) => (r.nag === undefined && r.times?.length && r.kind !== "event" ? { ...r, nag: DEFAULT_NAG } : r));
@@ -184,93 +185,325 @@ function endDateFor(duration, start) {
 
 // ---------- composer ----------
 const DURATION_TEXT = { month: "for 1 month", year: "for 1 year", forever: "forever" };
+const DOW_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const dowOf = (date) => { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const dayLabel = (date) => {
+  const r = relDay(date);
+  if (r === "today") return "Today";
+  if (r === "tomorrow") return "Tomorrow";
+  const [, m, d] = date.split("-").map(Number);
+  return `${DOW_FULL[dowOf(date)].slice(0, 3)}, ${d} ${MON[m - 1]}`;
+};
 
-// Only the text is required. Without a time it is a note; with a time but no repeat
-// it fires once; with a repeat but no duration it runs until you delete it.
+// Only the text is required. Without a time it is a note; with a time but no repeat it fires
+// once on the chosen day; with a repeat it starts on the chosen day and runs for the duration
+// (forever if none is chosen).
 function missing() {
   if (!$("#text").value.trim()) return "Type what to remember";
   if (draft.repeat && !draft.times.length) return "Add a time";
   if (draft.repeat === "weekly" && !draft.weekdays.length) return "Pick the days";
   if (draft.repeat === "monthly" && !draft.monthDays.length) return "Pick the days";
+  if (!draft.repeat && draft.times.length && draft.dateTouched && draft.date === today()) {
+    const now = localParts(new Date(), TZ).time;
+    if (draft.times.every((t) => t <= now)) return "That time has already passed today";
+  }
   return null;
 }
 
-// Day a one-off fires: the quick-pick day, else today if a time is still ahead, else tomorrow.
+// Day a one-off fires: the chosen day; if no day was chosen, today when a time is still
+// ahead, otherwise tomorrow.
 function onceDay(times) {
-  if (draft.onceDate) return draft.onceDate;
+  if (draft.dateTouched) return draft.date;
   const now = localParts(new Date(), TZ);
   return times.some((t) => t > now.time) ? now.date : addDays(now.date, 1);
 }
 
+function repeatText() {
+  if (draft.repeat === "daily") return "Every day";
+  if (draft.repeat === "weekly") return draft.weekdays.length ? [1, 2, 3, 4, 5, 6, 0].filter((d) => draft.weekdays.includes(d)).map((d) => DOW[d].slice(0, 2)).join(" ") : "Weekly";
+  if (draft.repeat === "monthly") return draft.monthDays.length ? "Days " + [...draft.monthDays].sort((a, b) => a - b).join(", ") : "Monthly";
+  return null;
+}
+
+function summaryText() {
+  const need = missing();
+  if (need) return { need, text: $("#text").value.trim() ? `Next: ${need.toLowerCase()}` : "" };
+  const dr = draftReminder();
+  const nag = draft.nag ? ` · nags every ${draft.nag} min` : "";
+  if (dr.repeat === "none") return { text: "Saved as a note · add a time to get notified" };
+  if (dr.repeat === "dates") return { text: `${dayLabel(dr.dates[0])} at ${dr.times.join(", ")}${nag}` };
+  const from = draft.date !== today() ? ` · from ${dayLabel(draft.date)}` : "";
+  return { text: `${describe({ ...dr, endDate: null }).replace(/ · forever$/, "")} ${DURATION_TEXT[draft.duration || "forever"]}${from}${nag}` };
+}
+
 function renderComposer() {
-  // time chips (the "+ Add time" picker stays last)
-  const box = $("#times"), add = box.querySelector(".add-chip");
-  box.querySelectorAll(".chip").forEach((c) => c.remove());
-  for (const t of [...draft.times].sort()) {
-    box.insertBefore(el("span", { class: "chip" }, t,
-      el("button", { type: "button", "aria-label": `Remove ${t}`, onclick: () => { draft.times = draft.times.filter((x) => x !== t); if (!draft.times.length) draft.onceDate = null; renderComposer(); } }, "×")), add);
-  }
-  add.querySelector("span").textContent = draft.times.length ? "+ Add" : "+ Add time";
-
-  const shown = (ul) => !ul.closest("[hidden]");
-  setTab($("#repeat"), draft.repeat, { animated: shown($("#repeat")) });
-  $("#weekdays").hidden = draft.repeat !== "weekly";
-  $("#monthDays").hidden = draft.repeat !== "monthly";
-  for (const b of $("#weekdays").children) b.classList.toggle("on", draft.weekdays.includes(+b.dataset.v));
-  for (const b of $("#monthDays").children) b.classList.toggle("on", draft.monthDays.includes(+b.dataset.v));
-  setTab($("#duration"), draft.duration, { animated: shown($("#duration")) });
-  setTab($("#nag"), String(draft.nag), { animated: shown($("#nag")) });
-  $("#descNag").textContent = draft.nag ? `Every ${draft.nag} min until done` : "Off";
-
-  // Toolbar picks and menu rows show what is chosen so far.
-  const repeatText = draft.repeat === "daily" ? "Every day"
-    : draft.repeat === "weekly" ? (draft.weekdays.length ? [1, 2, 3, 4, 5, 6, 0].filter((d) => draft.weekdays.includes(d)).map((d) => DOW[d].slice(0, 2)).join(" ") : "Weekdays")
-    : draft.repeat === "monthly" ? (draft.monthDays.length ? "Days " + [...draft.monthDays].sort((a, b) => a - b).join(", ") : "Monthly") : null;
-  const durText = { month: "1 month", year: "1 year", forever: "Forever" }[draft.duration] || null;
-  const timeText = draft.times.length ? [...draft.times].sort().join(", ") : null;
   const setPick = (id, text, fallback) => {
     const b = $(id);
     b.querySelector("span").textContent = text || fallback;
     b.toggleAttribute("data-set", !!text);
   };
-  const sortedTimes = [...draft.times].sort();
-  setPick("#pickTime", sortedTimes.length > 1 ? `${sortedTimes[0]} +${sortedTimes.length - 1}` : draft.onceDate && timeText ? `${relDay(draft.onceDate) === "today" ? "" : "Tmrw "}${timeText}` : timeText, "Time");
-  setPick("#pickRepeat", repeatText, "Repeat");
-  setPick("#pickDuration", durText, "Duration");
-  $("#descTime").textContent = timeText || "Pick one or more times";
-  $("#descRepeat").textContent = repeatText || "How often";
-  $("#descDuration").textContent = durText || "How long it runs";
-
-  const need = missing();
+  const times = [...draft.times].sort();
+  setPick("#pickDay", draft.dateTouched || draft.date !== today() ? dayLabel(draft.date) : null, "Today");
+  setPick("#pickTime", times.length > 1 ? `${times[0]} +${times.length - 1}` : times[0] || null, "Time");
+  setPick("#pickRepeat", repeatText(), "Repeat");
+  const { need, text } = summaryText();
   pb?.setReady(!need);
   $("#submitBtn").setAttribute("aria-label", need || "Remind me");
-  const dr = draftReminder();
-  $("#summary").textContent = need
-    ? ($("#text").value.trim() ? `Next: ${need.toLowerCase()} — tap +` : "")
-    : dr.repeat === "none" ? "Saved as a note · add a time with + to get notified"
-    : dr.repeat === "dates" ? describe(dr) + (draft.nag ? ` · nags every ${draft.nag} min` : "")
-    : describe({ ...dr, endDate: null, nag: 0 }).replace(/ · forever$/, "") + " " + DURATION_TEXT[draft.duration || "forever"] + (draft.nag ? ` · nags every ${draft.nag} min` : "");
+  $("#summary").textContent = text;
   $("#summary").classList.toggle("ready", !need);
+  if ($("#addSheet")?.open) renderSheet();
 }
 
 function draftReminder() {
-  const start = today();
   const times = [...draft.times].sort();
-  const base = { text: $("#text").value.trim(), times, weekdays: [], monthDays: [], dates: [], startDate: start, endDate: null, tz: TZ };
-  if (!times.length) return { ...base, repeat: "none" };                       // note
-  if (!draft.repeat) return { ...base, nag: draft.nag, repeat: "dates", dates: [onceDay(times)] }; // once
+  const base = { text: $("#text").value.trim(), times, weekdays: [], monthDays: [], dates: [], startDate: draft.date, endDate: null, tz: TZ };
+  if (!times.length) return { ...base, startDate: today(), repeat: "none" };                 // note
+  if (!draft.repeat) { const d = onceDay(times); return { ...base, startDate: d, nag: draft.nag, repeat: "dates", dates: [d] }; } // once
   return {
     ...base,
     nag: draft.nag,
     repeat: draft.repeat,
     weekdays: [...draft.weekdays].sort(),
     monthDays: [...draft.monthDays].sort((a, b) => a - b),
-    endDate: endDateFor(draft.duration || "forever", start),
+    endDate: endDateFor(draft.duration || "forever", draft.date),
+  };
+}
+
+// ---------- add-reminder sheet (after the user's Üçdefter screens) ----------
+let wheel = null;
+let editVal = null;            // the time the wheel is editing
+let weekStart = null;          // Monday of the week strip
+let monthView = null;          // "YYYY-MM" while the month grid is open
+const mondayOf = (date) => addDays(date, -((dowOf(date) + 6) % 7));
+const nextHour = () => { const lp = localParts(new Date(Date.now() + 3600000), TZ); return `${lp.time.slice(0, 2)}:00`; };
+
+function openSheet(section = null) {
+  const sheet = $("#addSheet");
+  $("#asText").value = $("#text").value;
+  weekStart = mondayOf(draft.date);
+  monthView = null;
+  renderSheet();
+  if (!sheet.open) sheet.showModal();
+  expand(section);
+  if (!section && !$("#asText").value.trim()) setTimeout(() => $("#asText").focus(), 250);
+}
+function closeSheet() { $("#addSheet").close(); }
+
+// one section open at a time (like an accordion)
+function expand(section) {
+  for (const [key, panel] of [["day", "#asDayPanel"], ["time", "#asTimePanel"]]) {
+    const on = key === section;
+    $(panel).hidden = !on;
+    document.querySelector(`.as-row[data-x="${key}"]`).setAttribute("aria-expanded", String(on));
+  }
+  if (section === "time") {
+    editVal = editVal && draft.times.includes(editVal) ? editVal : [...draft.times].sort()[0] || null;
+    requestAnimationFrame(() => { wheel.set(editVal || nextHour()); wheel.repaint(); });
+  }
+  if (section === "repeat") $("#asRepeatOn").closest(".as-card").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function renderSheet() {
+  const t = today();
+  // pills
+  $("#asDayPill").textContent = dayLabel(draft.date);
+  const times = [...draft.times].sort();
+  $("#asTimePill").textContent = times.length ? times.join(", ") : "No time";
+  $("#asTimePill").classList.toggle("empty", !times.length);
+
+  // week strip
+  const week = $("#asWeek");
+  week.replaceChildren();
+  for (let k = 0; k < 7; k++) {
+    const d = addDays(weekStart, k);
+    const [, , dd] = d.split("-").map(Number);
+    const past = d < t;
+    week.append(el("button", {
+      type: "button", class: `as-day${d === draft.date ? " on" : ""}${d === t ? " today" : ""}${past ? " past" : ""}${k === 0 ? " mon" : ""}`,
+      disabled: past, "aria-pressed": String(d === draft.date), "aria-label": dayLabel(d),
+      onclick: () => pickDay(d),
+    }, el("span", { class: "as-dow" }, DOW[dowOf(d)].slice(0, 3)), el("span", { class: "as-dnum" }, String(dd))));
+  }
+  const end = addDays(weekStart, 6);
+  const [, sm, sd] = weekStart.split("-").map(Number), [, em, ed] = end.split("-").map(Number);
+  $("#asRangeText").textContent = monthView ? monthTitle(monthView) : sm === em ? `${sd}–${ed} ${MON[sm - 1]}` : `${sd} ${MON[sm - 1]} – ${ed} ${MON[em - 1]}`;
+  $("#asPrevWeek").disabled = !monthView && weekStart <= mondayOf(t);
+  $("#asRange").setAttribute("aria-expanded", String(!!monthView));
+  $("#asMonth").hidden = !monthView;
+  week.hidden = !!monthView;
+  if (monthView) renderMonth();
+
+  // times
+  const box = $("#asTimes");
+  box.replaceChildren();
+  for (const v of times) {
+    box.append(el("span", { class: `chip${v === editVal ? " editing" : ""}` },
+      el("button", { type: "button", class: "chip-pick", onclick: () => { editVal = v; wheel.set(v); renderSheet(); } }, v),
+      el("button", { type: "button", "aria-label": `Remove ${v}`, onclick: () => { draft.times = draft.times.filter((x) => x !== v); if (editVal === v) editVal = null; renderComposer(); renderSheet(); } }, "×")));
+  }
+  box.hidden = times.length < 2;
+  // what else is on that day (like Üçdefter's "busy hours")
+  const [y, m, d] = draft.date.split("-").map(Number);
+  const busy = reminders.filter((r) => r.active !== false && occursOnDay(r, y, m, d))
+    .flatMap((r) => (r.kind === "event" ? [[r.time || "All day", r.text]] : (r.times || []).map((tm) => [tm, r.text])))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  $("#asBusy").replaceChildren(
+    el("p", { class: "as-busy-title" }, `${relDay(draft.date) === "today" ? "Today" : dayLabel(draft.date)}: already planned`),
+    ...(busy.length ? busy.slice(0, 5).map(([tm, txt]) => el("p", { class: "as-busy-row" }, el("b", {}, tm), " ", txt)) : [el("p", { class: "as-busy-row muted" }, "Nothing yet")]));
+
+  // repeat
+  $("#asRepeatOn").checked = !!draft.repeat;
+  $("#asRepeatPanel").hidden = !draft.repeat;
+  const shown = (ul) => !ul.closest("[hidden]");
+  setTab($("#asRepeat"), draft.repeat, { animated: shown($("#asRepeat")) });
+  $("#asWeekdays").hidden = draft.repeat !== "weekly";
+  $("#asMonthDays").hidden = draft.repeat !== "monthly";
+  for (const b of $("#asWeekdays").children) b.classList.toggle("on", draft.weekdays.includes(+b.dataset.v));
+  for (const b of $("#asMonthDays").children) b.classList.toggle("on", draft.monthDays.includes(+b.dataset.v));
+  setTab($("#asDuration"), draft.duration || "forever", { animated: shown($("#asDuration")) });
+  const lc = (x) => (x === "Today" || x === "Tomorrow" ? x.toLowerCase() : x);
+  const every = draft.repeat === "daily" ? "every day"
+    : draft.repeat === "weekly" ? `every ${[1, 2, 3, 4, 5, 6, 0].filter((d) => draft.weekdays.includes(d)).map((d) => DOW[d]).join(", ") || "week"}`
+    : draft.repeat === "monthly" ? `every month on the ${[...draft.monthDays].sort((a, b) => a - b).map((d) => d + ordinal(d)).join(", ") || "…"}` : "";
+  $("#asRepeatHint").textContent = !draft.repeat ? (times.length ? `Added once, ${lc(dayLabel(onceDay(times)))}.` : "Added once.")
+    : `Repeats ${every}, ${DURATION_TEXT[draft.duration || "forever"]}, starting ${lc(dayLabel(draft.date))}.`;
+  setTab($("#asNag"), String(draft.nag), { animated: true });
+
+  // footer
+  const { need, text } = summaryText();
+  $("#asSubmit").textContent = need && need !== "Type what to remember" ? need : "Add reminder";
+  $("#asSubmit").classList.toggle("blocked", !!need);
+  $("#asSummary").textContent = need ? "" : text;
+}
+
+const monthTitle = (ym) => { const [y, m] = ym.split("-").map(Number); return `${MON[m - 1]} ${y}`; };
+function renderMonth() {
+  const [y, m] = monthView.split("-").map(Number);
+  const box = $("#asMonth");
+  box.replaceChildren();
+  const head = el("div", { class: "as-month-head" },
+    el("button", { type: "button", class: "as-arrow", "aria-label": "Previous month", disabled: monthView <= today().slice(0, 7), onclick: () => shiftMonth(-1) }, "‹"),
+    el("b", {}, monthTitle(monthView)),
+    el("button", { type: "button", class: "as-arrow", "aria-label": "Next month", onclick: () => shiftMonth(1) }, "›"));
+  const grid = el("div", { class: "as-month-grid" }, ...["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((w) => el("span", { class: "as-mw" }, w)));
+  const first = `${monthView}-01`;
+  for (let k = 0; k < (dowOf(first) + 6) % 7; k++) grid.append(el("span"));
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (let d = 1; d <= n; d++) {
+    const date = `${monthView}-${String(d).padStart(2, "0")}`;
+    grid.append(el("button", { type: "button", class: `as-md${date === draft.date ? " on" : ""}${date === today() ? " today" : ""}`, disabled: date < today(), onclick: () => { pickDay(date); monthView = null; weekStart = mondayOf(date); renderSheet(); } }, String(d)));
+  }
+  box.append(head, grid);
+}
+function shiftMonth(delta) {
+  const [y, m] = monthView.split("-").map(Number);
+  const t = y * 12 + (m - 1) + delta;
+  monthView = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+  renderSheet();
+}
+
+function pickDay(date) {
+  draft.date = date;
+  draft.dateTouched = true;
+  // a weekly / monthly repeat with no days picked yet follows the chosen day
+  if (draft.repeat === "weekly" && !draft.weekdays.length) draft.weekdays = [dowOf(date)];
+  if (draft.repeat === "monthly" && !draft.monthDays.length) draft.monthDays = [Number(date.slice(8))];
+  renderComposer();
+  renderSheet();
+}
+
+function setWheelTime(v) {
+  if (editVal && draft.times.includes(editVal)) draft.times = draft.times.map((x) => (x === editVal ? v : x));
+  else draft.times = [...draft.times, v];
+  draft.times = [...new Set(draft.times)];
+  editVal = v;
+  renderComposer();
+  renderSheet();
+}
+
+// quick picks: a one-off at that moment, no repeat
+function quickPick(q) {
+  const now = new Date();
+  let date, time;
+  if (q === "tonight") {
+    const lp = localParts(now, TZ);
+    date = lp.time < "20:00" ? lp.date : addDays(lp.date, 1); time = "20:00";
+  } else if (q === "tomorrow") {
+    date = addDays(today(), 1); time = "09:00";
+  } else {
+    const at = localParts(new Date(now.getTime() + Number(q) * 60000), TZ);
+    date = at.date; time = at.time;
+  }
+  Object.assign(draft, { date, dateTouched: true, times: [time], repeat: null, weekdays: [], monthDays: [], duration: null });
+  editVal = time;
+  weekStart = mondayOf(date);
+  renderComposer();
+  renderSheet();
+  expand(null);
+  toast(`${dayLabel(date)} at ${time}`);
+}
+
+function buildSheet() {
+  wheel = createWheel($("#asWheel"), { onChange: setWheelTime });
+  for (const i of [1, 2, 3, 4, 5, 6, 0]) {
+    $("#asWeekdays").append(el("button", { type: "button", "data-v": i, onclick: () => toggleIn(draft.weekdays, i) }, DOW[i].slice(0, 2)));
+  }
+  for (let d = 1; d <= 31; d++) {
+    $("#asMonthDays").append(el("button", { type: "button", "data-v": d, onclick: () => toggleIn(draft.monthDays, d) }, String(d)));
+  }
+  function toggleIn(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); renderComposer(); renderSheet(); }
+
+  $("#asText").addEventListener("input", () => { $("#text").value = $("#asText").value; pb?.grow(); renderComposer(); });
+  document.querySelectorAll(".as-row[data-x]").forEach((row) => row.addEventListener("click", () => {
+    expand(row.getAttribute("aria-expanded") === "true" ? null : row.dataset.x);
+  }));
+  $("#asPrevWeek").onclick = () => { if (monthView) shiftMonth(-1); else { weekStart = addDays(weekStart, -7); renderSheet(); } };
+  $("#asNextWeek").onclick = () => { if (monthView) shiftMonth(1); else { weekStart = addDays(weekStart, 7); renderSheet(); } };
+  $("#asRange").onclick = () => { monthView = monthView ? null : draft.date.slice(0, 7); renderSheet(); };
+  $("#asAddTime").onclick = () => {
+    const last = [...draft.times].sort().pop() || nextHour();
+    let h = (Number(last.slice(0, 2)) + 1) % 24;
+    let v = `${String(h).padStart(2, "0")}:${last.slice(3)}`;
+    while (draft.times.includes(v)) { h = (h + 1) % 24; v = `${String(h).padStart(2, "0")}:${last.slice(3)}`; }
+    editVal = null;
+    setWheelTime(v);
+    wheel.set(v);
+  };
+  $("#asNoTime").onclick = () => { draft.times = []; editVal = null; renderComposer(); renderSheet(); };
+  $("#asQuick").onclick = (e) => { const q = e.target.closest("button")?.dataset.q; if (q) quickPick(q); };
+  $("#asRepeatOn").onchange = (e) => {
+    draft.repeat = e.target.checked ? draft.repeat || "daily" : null;
+    if (draft.repeat && !draft.times.length) { expand("time"); }
+    renderComposer(); renderSheet();
+  };
+  $("#asRepeat").onclick = (e) => {
+    const v = e.target.closest("button")?.dataset.v; if (!v) return;
+    draft.repeat = v;
+    if (v === "weekly" && !draft.weekdays.length) draft.weekdays = [dowOf(draft.date)];
+    if (v === "monthly" && !draft.monthDays.length) draft.monthDays = [Number(draft.date.slice(8))];
+    renderComposer(); renderSheet();
+  };
+  $("#asDuration").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.duration = v; renderComposer(); renderSheet(); } };
+  $("#asNag").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v != null) { draft.nag = Number(v); renderComposer(); renderSheet(); } };
+  $("#asCancel").onclick = closeSheet;
+  $("#addSheet").addEventListener("click", (e) => { if (e.target === $("#addSheet")) closeSheet(); });
+  $("#asForm").onsubmit = (e) => {
+    e.preventDefault();
+    const need = missing();
+    if (need) {
+      if (need === "Type what to remember") $("#asText").focus();
+      else if (need === "Add a time" || need.startsWith("That time")) expand("time");
+      else expand("repeat");
+      animate($("#asSubmit"), { x: [0, -8, 8, -5, 5, 0] }, { duration: 0.35 });
+      return;
+    }
+    closeSheet();
+    submitReminder();
   };
 }
 
 function buildComposer() {
-  pb = initPromptBar();
+  pb = initPromptBar({ onOpen: openSheet });
   // Electric Border (React Bits) around the prompt bar; brighter once the reminder is ready.
   try {
     const light = !matchMedia("(prefers-color-scheme: dark)").matches;
@@ -291,56 +524,10 @@ function buildComposer() {
       });
     }
   } catch (e) { console.warn("electric border unavailable", e); }
-  for (const i of [1, 2, 3, 4, 5, 6, 0]) {
-    $("#weekdays").append(el("button", { type: "button", "data-v": i, onclick: () => toggle(draft.weekdays, i) }, DOW[i].slice(0, 2)));
-  }
-  for (let d = 1; d <= 31; d++) {
-    $("#monthDays").append(el("button", { type: "button", "data-v": d, onclick: () => toggle(draft.monthDays, d) }, String(d)));
-  }
-  function toggle(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); renderComposer(); }
-
-  // The picked time is added once, when the picker closes. iOS fires "change" every time
-  // the wheel settles while it is still open, so adding on "change" added the in-between
-  // times too. While the picker is open we only remember the latest value.
-  const ti = $("#timeInput");
-  const commitTime = () => {
-    const t = ti.value;
-    ti.value = "";
-    if (/^\d{2}:\d{2}/.test(t)) {
-      const v = t.slice(0, 5);
-      if (draft.onceDate) { draft.onceDate = null; draft.times = []; } // exact times replace a quick pick
-      if (!draft.times.includes(v)) draft.times.push(v);
-      renderComposer();
-    }
-  };
-  ti.addEventListener("blur", commitTime);
-  ti.addEventListener("change", () => {
-    // Pickers that close as they report (Android's dialog, desktop) leave the input unfocused.
-    setTimeout(() => { if (document.activeElement !== ti) commitTime(); }, 0);
-  });
-  // Tapping "Remind me" while the picker is still open: take its value first.
-  $("#submitBtn").addEventListener("pointerdown", () => { if (document.activeElement === ti) ti.blur(); });
-
+  buildSheet();
   $("#text").addEventListener("input", renderComposer);
-  $("#nag").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v != null) { draft.nag = Number(v); renderComposer(); } };
-
-  // "In 30 min / 1 hour / 2 hours": a one-off at that exact moment, no repeat or duration needed.
-  $("#quickTimes").onclick = (e) => {
-    const mins = Number(e.target.closest("button")?.dataset.in);
-    if (!mins) return;
-    const at = localParts(new Date(Date.now() + mins * 60000), TZ);
-    Object.assign(draft, { times: [at.time], onceDate: at.date, repeat: null, weekdays: [], monthDays: [], duration: null });
-    renderComposer();
-    pb?.close();
-    toast(`One-off at ${at.time}${at.date !== today() ? " tomorrow" : ""}`);
-  };
-  $("#repeat").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.repeat = v; renderComposer(); } };
-  $("#duration").onclick = (e) => { const v = e.target.closest("button")?.dataset.v; if (v) { draft.duration = v; renderComposer(); } };
   $("#form").onsubmit = onSubmit;
 }
-
-// Which menu panel fixes each missing piece.
-const PANEL_FOR = { "Add a time": "time", "Choose how often": "repeat", "Pick the days": "repeat", "Choose for how long": "duration" };
 
 function onSubmit(e) {
   e.preventDefault();
@@ -348,11 +535,14 @@ function onSubmit(e) {
   if (need) {
     renderComposer();
     if (need === "Type what to remember") $("#text").focus();
-    else pb?.open(PANEL_FOR[need] || "root");
+    else openSheet(need === "Add a time" || need.startsWith("That time") ? "time" : "repeat");
     return;
   }
+  submitReminder();
+}
+
+function submitReminder() {
   pb?.goo();
-  pb?.close();
   pb?.endCompose();
   const rem = touch({ ...draftReminder(), id: newId(), active: true, createdAt: Date.now() });
   reminders.unshift(rem);
@@ -361,6 +551,7 @@ function onSubmit(e) {
   const flight = flyToStack($("#submitBtn"), $("#stackBtn"), rem.text);
   $("#text").value = "";
   Object.assign(draft, EMPTY_DRAFT());
+  editVal = null;
   renderComposer();
   pb?.grow();
   const n = nextOccurrence(rem);
@@ -372,6 +563,7 @@ function onSubmit(e) {
     typeText($("#typed"), HEADLINE_AGAIN);
     if (window.Notification?.permission === "default") maybeAskPermission();
   });
+  return rem;
 }
 
 function newId() {
